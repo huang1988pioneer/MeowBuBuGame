@@ -405,6 +405,7 @@ const Assets = {
     },
 
     async load(onProgress) {
+        for (const { sprite } of Guardians) this.paths[sprite] = 'assets/sprites/guardians/' + sprite + '.webp';
         const keys = Object.keys(this.paths);
         this.total = keys.length;
         await Promise.all(keys.map(async key => {
@@ -1751,20 +1752,23 @@ class Enemy {
 }
 
 // ================================================================
-//  BOSS (魚怪大盜)
+//  BOSS — world guardians, classic captain and final emperor
 // ================================================================
 class Boss {
-    constructor(x, y, world = 1, final = false) {
+    constructor(x, y, world = 0, final = false) {
+        // The editor campaign passes no world and keeps its original pirate.
+        const spec = world && !final ? Guardians[world - 1] : null;
+        this.fight = spec ? new GuardianFight(this, spec) : null;
         this.final = final;
-        this.name = final ? '深淵鯊皇' : '魚怪大盜';
-        this.sprite = final ? 'emperor' : 'captain';
+        this.name = spec ? spec.name : final ? '深淵鯊皇' : '魚怪大盜';
+        this.sprite = spec ? spec.sprite : final ? 'emperor' : 'captain';
         this.x = x;
         this.y = y;
         this.w = final ? 108 : 80;
         this.h = final ? 120 : 90;
         this.dir = -1;
-        this.world = world;
-        this.maxHp = final ? 72 : 20 + world * 2;
+        this.world = world || 1;
+        this.maxHp = final ? 72 : spec ? 24 + world * 4 : 22;
         this.hp = this.maxHp;
         this.dead = false;
         this.state = 'idle';
@@ -1800,6 +1804,16 @@ class Boss {
         }
 
         this.timer++;
+        if (this.fight) this.fight.update(level, player);
+        else this.updatePirate(level, player);
+
+        if (aabb(this, player) && !player.dead) {
+            if (isStomp(player, this)) doStomp(player, this, 1, 20);
+            else player.takeDamage(1);
+        }
+    }
+
+    updatePirate(level, player) {
         const dx = player.x + player.w / 2 - (this.x + this.w / 2);
         if (this.state === 'idle') {
             this.dir = dx < 0 ? -1 : 1;
@@ -1852,11 +1866,6 @@ class Boss {
                 }
             }
         }
-
-        if (aabb(this, player) && !player.dead) {
-            if (isStomp(player, this)) doStomp(player, this, 1, 20);
-            else player.takeDamage(1);
-        }
     }
 
     takeDamage(dmg) {
@@ -1869,6 +1878,10 @@ class Boss {
         if (this.hp === 0) {
             this.dead = true;
             this.eruptionTimer = 0;
+            if (this.fight) {
+                this.fight.zones.length = 0;
+                this.fight.move = null;
+            }
             SFX.bossRoar();
             Camera.shake(12, 40);
         }
@@ -1889,6 +1902,11 @@ class Boss {
             context.shadowColor = '#000';
             context.shadowBlur = 6;
             context.fillText(this.name, W / 2, 403);
+            if (this.fight) {
+                context.fillStyle = this.fight.spec.color;
+                context.font = 'bold 19px "Noto Sans TC", sans-serif';
+                context.fillText(this.fight.spec.hint, W / 2, 440);
+            }
             context.restore();
             return;
         }
@@ -1909,22 +1927,35 @@ class Boss {
             }
         }
 
+        if (this.fight) {
+            for (const zone of this.fight.zones) drawGuardianZone(context, zone, this.fight.spec.color);
+        }
         const center = this.x + this.w / 2;
         let frame = [0, 1, 0, 2][Math.floor(this.timer / 10) % 4];
-        if (this.state === 'windup') {
+        if (!this.dead && this.state === 'windup') {
             frame = this.eruptionTimer > 0 ? 5 : 3;
             context.fillStyle = '#ffcb50';
             context.font = '900 30px sans-serif';
             context.textAlign = 'center';
             context.fillText('!', center, this.y - 38);
         }
-        if (this.state === 'attack') frame = 4;
+        if (this.state === 'attack') {
+            const move = this.fight && this.fight.move;
+            frame = move ? move.frame || (this.attacks % 2 === 1 ? 4 : 5) : 4;
+        }
         if (this.hurtFlash > 0 && this.hurtFlash % 2 === 0) context.globalAlpha = 0.55;
         if (this.dead) {
             frame = 5;
             context.globalAlpha = Math.max(0, 1 - this.deathTimer / 120);
         }
-        Cast.draw(context, this.sprite, frame, center, this.y + this.h, this.final ? 154 : 112, this.dir);
+        if (!this.dead && this.fight && this.fight.rotation) {
+            // Rotate the curled shell about its axle, keeping its rim on the ground.
+            context.translate(center, this.y + this.h - 51);
+            context.rotate(this.fight.rotation);
+            Cast.draw(context, this.sprite, frame, 0, 51, 112);
+        } else {
+            Cast.draw(context, this.sprite, frame, center, this.y + this.h, this.final ? 154 : 112, this.dir);
+        }
         context.restore();
     }
 }
@@ -3021,6 +3052,16 @@ function drawHUD(player, level) {
         ctx.font = 'bold 11px "Noto Sans TC", sans-serif';
         ctx.textAlign = 'center';
         ctx.fillText(`${level.boss.name}   ${level.boss.hp} / ${level.boss.maxHp}`, 445, by + 13);
+        const fight = level.boss.fight;
+        if (fight && fight.move) {
+            const warning = level.boss.state === 'windup';
+            ctx.fillStyle = 'rgba(5, 14, 31, .88)';
+            ctx.fillRect(357, 55, 176, 32);
+            ctx.fillStyle = fight.spec.color;
+            ctx.font = '900 16px "Noto Sans TC", sans-serif';
+            ctx.fillText((warning ? '⚠  ' : '') + fight.move.name, 445, 77);
+            if (warning) ctx.fillRect(357, 85, 176 * level.boss.timer / fight.move.warn, 3);
+        }
         ctx.textAlign = 'left';
     }
 }

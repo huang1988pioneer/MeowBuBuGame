@@ -19,33 +19,110 @@ test.afterEach(async ({ page }) => {
 test('every animation cell has transparent padding and its feet match the anchor', async ({ page }) => {
     const frames = await page.evaluate(() => {
         const result = [];
-        for (const key of ['bubu', 'calico', 'captain', 'emperor']) {
-            const { size, feet } = Cast[key];
+        for (const key of ['bubu', 'calico', 'captain', 'emperor', ...Guardians.map(spec => spec.sprite)]) {
+            const { feet } = Cast[key];
             const sheet = Assets.get(key);
-            const columns = sheet.width / size;
             const canvas = document.createElement('canvas');
-            canvas.width = canvas.height = size;
             const ctx = canvas.getContext('2d', { willReadFrequently: true });
             for (let frame = 0; frame < feet.length; frame++) {
-                ctx.clearRect(0, 0, size, size);
-                ctx.drawImage(sheet, (frame % columns) * size, Math.floor(frame / columns) * size,
-                    size, size, 0, 0, size, size);
-                const data = ctx.getImageData(0, 0, size, size).data;
+                const { left, top, width, height, dy } = Cast.frameRect(key, frame);
+                canvas.width = width;
+                canvas.height = height;
+                ctx.drawImage(sheet, left, top, width, height, 0, 0, width, height);
+                const data = ctx.getImageData(0, 0, width, height).data;
                 let bottom = -1;
                 let clipped = false;
-                for (let i = 0; i < size * size; i++) {
+                for (let i = 0; i < width * height; i++) {
                     if (data[i * 4 + 3] < 128) continue;
-                    const x = i % size;
-                    bottom = Math.floor(i / size);
-                    if (x < 4 || x >= size - 4 || bottom < 4 || bottom >= size - 4) clipped = true;
+                    const x = i % width;
+                    bottom = Math.floor(i / width);
+                    if (x < 4 || x >= width - 4 || bottom < 4 || bottom >= height - 4) clipped = true;
                 }
-                result.push({ key, frame, clipped, offset: feet[frame][1] - bottom - 1 });
+                result.push({ key, frame, clipped, offset: feet[frame][1] - dy - bottom - 1 });
             }
         }
         return result;
     });
-    expect(frames.length).toBe(25);
+    expect(frames.length).toBe(73);
     expect(frames.filter(f => f.clipped || Math.abs(f.offset) > 1)).toEqual([]);
+});
+
+test('each world guardian warns before both attacks and creates its own hazards', async ({ page }) => {
+    const encounters = await page.evaluate(() => {
+        const results = [];
+        for (let world = 1; world <= 8; world++) {
+            Game.stageIndex = world * 4 - 1;
+            Game.changeState('LEVEL');
+            const boss = Game.level.boss;
+            boss.introTimer = 0;
+            Object.assign(Game.player, { x: 330, invincibility: 1000 });
+            const events = [];
+            const effects = new Set();
+            for (let tick = 0; tick < 480; tick++) {
+                Game.update();
+                Input.reset();
+                if (boss.timer === 0 && boss.fight.move) {
+                    events.push([boss.state, boss.fight.move.name]);
+                    Game.draw();
+                }
+                for (const zone of boss.fight.zones) effects.add(zone.kind);
+                for (const shot of Game.level.projectiles) effects.add(shot.kind);
+                if (boss.attacks === 2 && boss.state === 'idle') break;
+            }
+            results.push({ sprite: boss.sprite, events, effects: [...effects].sort() });
+            boss.takeDamage(boss.hp);
+            Game.update();
+            if (boss.fight.move || boss.fight.zones.length || Game.level.projectiles.length) {
+                throw new Error('Hazards survived the defeat of ' + boss.name);
+            }
+        }
+        return results;
+    });
+    const moves = new Set();
+    for (const { events } of encounters) {
+        expect(events.map(([state]) => state)).toEqual(['windup', 'attack', 'windup', 'attack']);
+        for (const i of [0, 2]) {
+            expect(events[i][1]).toBe(events[i + 1][1]);
+            moves.add(events[i][1]);
+        }
+    }
+    expect(moves.size).toBe(16);
+    expect(encounters.map(({ sprite, effects }) => [sprite, effects])).toEqual([
+        ['mantis', ['leaf', 'slash']], ['crab', ['bubble', 'tide', 'wave']],
+        ['armadillo', ['impact', 'rock']], ['bat', ['crystal', 'echo']],
+        ['fox', ['ambush', 'wisp']], ['griffin', ['impact', 'thunder']],
+        ['yeti', ['ice', 'snow']], ['dragon', ['breath', 'lava']]
+    ]);
+});
+
+test('dragon breath only hurts inside the active area and leaves platforms safe', async ({ page }) => {
+    const samples = await page.evaluate(() => {
+        const run = height => {
+            Game.stageIndex = 31;
+            Game.checkpoint = null;
+            Game.changeState('LEVEL');
+            const { boss, groundY } = Game.level;
+            boss.introTimer = 0;
+            const player = Game.player;
+            Object.assign(player, { x: 470, y: groundY - player.h - height, invincibility: 0 });
+            const hits = [];
+            let warnings = 0;
+            for (let tick = 0; tick < 180; tick++) {
+                const hp = player.hp;
+                Game.update();
+                Input.reset();
+                const zone = boss.fight.zones[0];
+                if (zone && zone.delay) warnings++;
+                if (player.hp < hp) hits.push([boss.state, boss.timer, zone?.delay]);
+            }
+            return { warnings, hits };
+        };
+        return [run(0), run(180)];
+    });
+    expect(samples).toEqual([
+        { warnings: 48, hits: [['attack', 0, 0]] },
+        { warnings: 48, hits: [] }
+    ]);
 });
 
 test('auto-play completes all 33 stages in order, then restarts with a fresh player', async ({ page }) => {
@@ -77,7 +154,8 @@ test('auto-play completes all 33 stages in order, then restarts with a fresh pla
         ...Array.from({ length: 32 }, (_, i) => (1 + Math.floor(i / 4)) + '-' + (1 + i % 4)), '第 33 關'
     ]);
     expect(result.bosses).toEqual([
-        ...Array.from({ length: 8 }, (_, i) => [4 * (i + 1), '魚怪大盜']), [33, '深淵鯊皇']
+        [4, '竹影螳王'], [8, '潮汐蟹將'], [12, '赤岩穿山甲'], [16, '紫晶蝠后'],
+        [20, '千歲靈狐'], [24, '雷翼獅鷲'], [28, '霜角雪怪'], [32, '熔心魔龍'], [33, '深淵鯊皇']
     ]);
     expect(result).toMatchObject({ loop: 1, index: 0, score: 0, hp: 5, save: null });
 });
