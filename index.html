@@ -58,6 +58,27 @@
                 <button id="btn-demo" type="button">自動掛機</button>
             </div>
             <p class="hint" id="title-hint"></p>
+            <button id="btn-bosses" type="button" title="首領挑戰 (B)">
+                <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="currentColor">
+                    <path d="M2 2l5 1 12 13 2-2 1 2-2 2 3 3-2 2-3-3-2 2-2-1 2-2L3 7zM22 2l-1 5-6 6-4-4 6-6zM8 12l4 4-4 3 2 2-2 1-2-2-3 3-2-2 3-3-2-2 1-2 2 2z"/>
+                </svg>首領挑戰
+            </button>
+        </section>
+
+        <section id="boss-select" class="game-menu" aria-labelledby="boss-heading" hidden>
+            <header>
+                <h2 id="boss-heading">首領挑戰</h2>
+                <p>單場練習　·　保留主線進度</p>
+                <button id="btn-leave-bosses" type="button">回標題</button>
+            </header>
+            <div id="boss-grid" role="group" aria-label="選擇世界首領"></div>
+            <footer>
+                <div aria-live="polite">
+                    <h3 id="boss-moves"></h3>
+                    <p id="boss-tip"></p>
+                </div>
+                <button id="btn-fight" type="button">開始挑戰</button>
+            </footer>
         </section>
 
         <div id="toolbar" hidden>

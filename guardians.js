@@ -482,6 +482,11 @@ function drawGuardianZone(ctx, z, color) {
         return;
     }
 
+    if (kind === 'breath') {
+        drawDragonBreath(ctx, z);
+        ctx.restore();
+        return;
+    }
     ctx.shadowBlur = 10;
     ctx.shadowColor = color;
     ctx.strokeStyle = '#fff9d8';
@@ -503,7 +508,7 @@ function drawGuardianZone(ctx, z, color) {
         ctx.lineTo(x + w * 0.78, y + 30);
         ctx.lineTo(x + w, bottom);
         ctx.fill();
-    } else if (kind === 'breath' || kind === 'lava') {
+    } else if (kind === 'lava') {
         ctx.fillStyle = '#ff531f';
         ctx.moveTo(x, bottom);
         for (let i = 0; i <= w; i += 10) {
@@ -517,4 +522,33 @@ function drawGuardianZone(ctx, z, color) {
     }
     ctx.stroke();
     ctx.restore();
+}
+
+// Draw in the direction locked at wind-up. The zone clip keeps sparks inside the hitbox.
+function drawDragonBreath(ctx, { x, y, w, h, dir, duration }) {
+    ctx.translate(dir > 0 ? x : x + w, y);
+    ctx.scale(dir, 1);
+    ctx.fillStyle = 'rgba(184, 28, 6, .44)';
+    ctx.fillRect(0, 0, w, h);
+    const colors = ['#ef3514', '#ff7917', '#ffcf38', '#fff8aa'];
+    colors.forEach((color, layer) => {
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        for (const side of [-1, 1]) {
+            for (let i = 0; i <= w; i += 5) {
+                const d = side < 0 ? i : w - i;
+                const spread = Math.min(1, Math.max(0, (d - 48) / 140));
+                const phase = d + duration * 9 + side * 17 + layer * 9;
+                const flicker = 0.2 * Math.sin(phase * 0.08) + 0.1 * Math.sin(phase * 0.21);
+                const radius = (9 + spread * (h / 2 - 9)) * (0.98 - layer * 0.24 + flicker);
+                const center = 18 + spread * (h / 2 - 18 + 5 * Math.sin(phase * 0.04));
+                ctx.lineTo(d, Math.round((center + side * radius) / 3) * 3);
+            }
+        }
+        ctx.fill();
+    });
+    for (let i = 0; i < 24; i++) {
+        const d = (i * 103 - duration * 12 % w + w) % w;
+        ctx.fillRect(d, (i * 29 + duration) % h, 5 + (i % 4) * 3, 3);
+    }
 }

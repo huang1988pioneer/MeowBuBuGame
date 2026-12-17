@@ -3294,6 +3294,17 @@ const Game = {
         });
     },
 
+    startPractice(worldIndex) {
+        Transition.start(() => {
+            this.mode = 'practice';
+            this.stageIndex = (worldIndex + 1) * Adventure.perWorld - 1;
+            this.checkpoint = null;
+            AutoPlay.loopCount = 0;
+            AutoPlay.setEnabled(false, false);
+            this.changeState('LEVEL');
+        });
+    },
+
     retry() {
         if (!this.checkpoint || Transition.active) return;
         this.checkpoint = { ...this.checkpoint, hp: this.player.maxHp };
@@ -3353,7 +3364,7 @@ const Game = {
     finishLevel() {
         const last = this.mode === 'classic' ? CampaignData.stages.length - 1 : Adventure.finalIndex;
         if (this.level.boss) this.player.score += this.level.boss.final ? 2000 : 500;
-        if (this.stageIndex === last) {
+        if (this.mode === 'practice' || this.stageIndex === last) {
             Transition.start(() => this.changeState('VICTORY'));
             return;
         }
@@ -3372,7 +3383,11 @@ const Game = {
         Input.releaseAll();
         SFX.stopBGM();
         Particles.list.length = 0;
+        if (this.mode === 'practice' && (newState === 'VICTORY' || newState === 'GAMEOVER')) {
+            AutoPlay.setEnabled(false, false);
+        }
         switch (newState) {
+            case 'BOSSES':
             case 'TITLE':
                 this.titleTimer = 0;
                 this.player = this.level = this.checkpoint = null;
@@ -3403,6 +3418,9 @@ const Game = {
         Transition.update();
         if (Transition.active) return;
         switch (this.state) {
+            case 'BOSSES':
+                BossMenu.update();
+                break;
             case 'TITLE':
                 this.titleTimer++;
                 if (Input.wantAutoToggle() && !Menu.confirming) this.startRun('auto');
@@ -3421,7 +3439,8 @@ const Game = {
                     Particles.emit(Math.random() * W, Math.random() * H, 2, '#fff', 'confetti');
                 }
                 if (Input.wantStart()) Menu.primary();
-                else if (Input.wantAutoToggle() || (AutoPlay.enabled && this.resultTimer > 150)) {
+                else if (this.mode !== 'practice' &&
+                    (Input.wantAutoToggle() || (AutoPlay.enabled && this.resultTimer > 150))) {
                     if (this.state === 'VICTORY') AutoPlay.loopCount++;
                     this.startRun('auto', null, true);
                 }
@@ -3530,6 +3549,9 @@ const Game = {
                 ctx.fillRect(0, 0, W, H);
                 break;
 
+            case 'BOSSES':
+                drawBackground('world' + (BossMenu.index + 1), 0);
+                break;
             case 'TITLE':
                 this.drawTitle();
                 break;

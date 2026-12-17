@@ -322,3 +322,71 @@ test('missing editor data and invalid saves still allow a fresh adventure', asyn
     await waitForState(page, 'LEVEL');
     expect(await page.evaluate(() => Game.level.label)).toContain('1-1');
 });
+
+test('practice selects each world boss and ends after one fight without touching the save', async ({ page }) => {
+    const save = { index: 25, score: 3150, fish: 21, hp: 3, ultCharge: 90 };
+    await page.evaluate(snapshot => Adventure.save(snapshot), save);
+    await page.click('#btn-bosses');
+    const portraits = page.locator('#boss-grid button');
+    await expect(portraits).toHaveCount(8);
+    const fights = await page.evaluate(() => {
+        SFX.setMuted(true);
+        const summary = [];
+        const tick = n => { for (let i = 0; i < n; i++) { Game.update(); Input.reset(); } };
+        for (const button of document.querySelectorAll('#boss-grid button')) {
+            button.click();
+            const moves = document.querySelector('#boss-moves').textContent;
+            document.querySelector('#btn-fight').click();
+            tick(140);
+            const boss = Game.level.boss;
+            AutoPlay.setEnabled(true, false);
+            boss.takeDamage(boss.maxHp);
+            tick(370); // Includes the usual auto-play restart delay.
+            summary.push({
+                stage: Game.stageIndex + 1,
+                match: button.textContent.includes(boss.name) &&
+                    boss.fight.spec.moves.every(move => moves.includes(move.name)),
+                state: Game.state, auto: AutoPlay.enabled
+            });
+            document.querySelector('#btn-primary').click();
+            tick(40);
+        }
+        return summary;
+    });
+    expect(fights).toEqual(Array.from({ length: 8 }, (_, i) => ({
+        stage: (i + 1) * 4, match: true, state: 'VICTORY', auto: false
+    })));
+    await waitForState(page, 'BOSSES');
+    await page.click('#btn-leave-bosses');
+    await waitForState(page, 'TITLE');
+    await expect(page.locator('#btn-start')).toContainText('7-2');
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem(Adventure.saveKey)))).toEqual(save);
+    await page.click('#btn-start');
+    await waitForState(page, 'LEVEL');
+    expect(await page.evaluate(() => [Game.mode, Game.checkpoint])).toEqual(['adventure', save]);
+});
+
+test('practice keyboard controls, loss and retry keep the selected boss', async ({ page }) => {
+    await page.keyboard.press('b');
+    await page.keyboard.press('ArrowLeft');
+    await expect(page.locator('#boss-grid [aria-pressed=true]')).toContainText('8-4');
+    await page.keyboard.press('Enter');
+    await waitForState(page, 'LEVEL');
+    await page.evaluate(() => {
+        Game.level.boss.introTimer = 0;
+        Game.level.boss.takeDamage(5);
+        Game.player.invincibility = 0;
+        Game.player.takeDamage(5);
+        for (let i = 0; i < 160; i++) { Game.update(); Input.reset(); }
+    });
+    await waitForState(page, 'GAMEOVER');
+    await page.click('#btn-primary');
+    await waitForState(page, 'LEVEL');
+    expect(await page.evaluate(() => [Game.stageIndex, Game.player.hp,
+        Game.level.boss.hp === Game.level.boss.maxHp, Adventure.saved])).toEqual([31, 5, true, null]);
+    await page.keyboard.press('Escape');
+    await page.click('#btn-back');
+    await expect(page.locator('#boss-grid [aria-pressed=true]')).toContainText('8-4');
+    await page.keyboard.press('Escape');
+    await waitForState(page, 'TITLE');
+});
