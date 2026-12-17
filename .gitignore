@@ -23,3 +23,7 @@ tools/*.pdb
 *.tmp
 *.tmp.png
 node_modules/
+
+# Playwright
+tests/test-results/
+tests/playwright-report/

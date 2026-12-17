@@ -55,7 +55,7 @@ data/
 ```
 
 選單 **檔案 → 匯出到 data/** 會寫入上述結構。  
-遊戲啟動時會 `fetch` 這些檔案；失敗則回退內建程序化關卡。
+遊戲啟動時會讀取這些檔案。資料完整時可在標題選擇「經典戰役」。
 
 ### 關卡 JSON 欄位
 
@@ -68,5 +68,4 @@ data/
 
 ## 與遊戲整合
 
-`game.js` 內 `CampaignData.load()` 會在素材載入時一併讀取 JSON，  
-`loadLevelForState('LEVEL1'|'LEVEL2'|'BOSS')` 優先使用編輯器資料。
+`game.js` 內的 `CampaignData.load()` 會依照 `campaign.json` 的 `stages` 順序，以各節點的 `levelId` 讀取關卡。編輯器匯出的序章會用在主線和經典戰役。33 關主線由 `adventure.js` 建立，編輯經典戰役不會改動主線關卡。

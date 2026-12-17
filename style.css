@@ -82,8 +82,8 @@ body::before {
     /* aspect-ratio 舊瀏覽器忽略即可 */
     aspect-ratio: 16 / 9;
     background-color: #000;
-    border: 3px solid #e65c00;
-    box-shadow: 0 0 30px rgba(255, 140, 0, 0.25);
+    border: 2px solid #b79050;
+    box-shadow: 0 14px 64px rgba(7, 79, 156, 0.28);
     display: -webkit-box;
     display: -ms-flexbox;
     display: flex;
@@ -230,9 +230,19 @@ body::before {
 
 #loading-text {
     font-family: 'Press Start 2P', monospace;
-    font-size: 9px;
-    color: #888;
+    font-size: 14px;
+    color: #bed1e8;
     letter-spacing: 1px;
+}
+
+#btn-reload {
+    margin-top: 12px;
+    padding: 8px 18px;
+    background: #ffdb76;
+    color: #402215;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
 }
 
 .loading-hint {
@@ -252,7 +262,7 @@ body::before {
     display: none;
 }
 
-#touch-controls.force-show {
+.playing #touch-controls.force-show {
     display: block !important;
 }
 
@@ -415,43 +425,6 @@ body::before {
     filter: brightness(1.3);
 }
 
-/* Auto AFK */
-.util-btn {
-    position: absolute;
-    top: 10px;
-    right: 10px;
-    pointer-events: auto;
-    border: 2px solid rgba(120, 220, 120, 0.6);
-    background: rgba(20, 50, 30, 0.8);
-    color: #9f9;
-    font-family: 'Noto Sans TC', 'PingFang TC', sans-serif;
-    font-weight: 700;
-    font-size: 13px;
-    padding: 8px 12px;
-    border-radius: 10px;
-    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
-    cursor: pointer;
-    user-select: none;
-    -webkit-user-select: none;
-    z-index: 17;
-    touch-action: none;
-    -ms-touch-action: none;
-    -webkit-appearance: none;
-    appearance: none;
-}
-
-.util-btn.pressed,
-.util-btn:active,
-.util-btn.active {
-    background: rgba(40, 120, 50, 0.85);
-    border-color: #6f6;
-    color: #cfc;
-}
-
-.util-btn.active {
-    box-shadow: 0 0 12px rgba(80, 255, 100, 0.45);
-}
-
 /* 小螢幕／橫屏矮機 */
 @media (max-height: 420px) {
     .dpad-btn {
@@ -477,7 +450,6 @@ body::before {
     }
     #dpad { bottom: 6px; left: 6px; }
     #action-buttons { bottom: 6px; right: 6px; gap: 6px; }
-    .util-btn { top: 6px; right: 6px; padding: 6px 10px; font-size: 12px; }
 }
 
 /* 大屏手機加大按鈕 */
@@ -485,4 +457,168 @@ body::before {
     .dpad-btn { width: 64px; height: 64px; font-size: 22px; }
     .action-btn { width: 68px; height: 68px; font-size: 15px; }
     .action-attack { width: 76px; height: 76px; }
+}
+
+/* Scale the menu with the same 960 × 540 coordinate system as the canvas. */
+[hidden] { display: none !important; }
+.game-menu, #toolbar {
+    position: absolute;
+    z-index: 18;
+    color: #fff8e8;
+    font-size: var(--unit, 1px);
+}
+.game-menu {
+    text-align: center;
+    text-shadow: 0 2em 3em #00122a;
+}
+#title-menu {
+    left: 42em;
+    top: 81em;
+    width: 474em;
+    pointer-events: none;
+}
+#title-menu h1 {
+    font-size: 70em;
+    font-weight: 900;
+    line-height: 1.24;
+    white-space: nowrap;
+    letter-spacing: -.045em;
+    color: #ffdf79;
+    text-shadow: 0 .05em #ae4926, 0 .1em #461d23, 0 .15em .24em #071833;
+}
+.english-title {
+    margin-top: 1em;
+    font: 16em "Press Start 2P", monospace;
+    color: #fff3cb;
+}
+.route, #panel-stage {
+    margin: 1.65em 0 1.1em;
+    font-size: 17em;
+    font-weight: 700;
+    letter-spacing: .08em;
+    color: #adeefa;
+}
+.menu-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12em;
+    width: 404em;
+    margin: 0 auto;
+}
+.game-menu button, #toolbar button {
+    pointer-events: auto;
+    cursor: pointer;
+    font-family: inherit;
+    font-weight: 800;
+    color: #f4fcff;
+    border: 2px solid #6aa3c5;
+    background: rgba(8, 37, 68, .94);
+    border-radius: .42em;
+    box-shadow: 0 .16em 0 #05142b, inset 0 .1em rgba(255, 255, 255, .1);
+    touch-action: manipulation;
+}
+.menu-actions button {
+    min-width: 0;
+    flex: 1;
+    height: 2.6em;
+    font-size: 18em;
+}
+.menu-actions .primary {
+    flex-basis: 100%;
+    font-size: 22em;
+    color: #432219;
+    background: linear-gradient(#ffea8e, #ffae42);
+    border-color: #fff1a5;
+    box-shadow: 0 .18em #a94926, 0 .28em #351726;
+}
+.menu-actions .primary::before {
+    content: '▶';
+    margin-right: .6em;
+    font-size: .7em;
+}
+#game-container button:focus-visible { outline: 3px solid white; outline-offset: 3px; }
+#game-container button:hover { filter: brightness(1.15); }
+#game-container button:active { transform: translateY(2px); }
+.hint {
+    font-size: 15em;
+    color: #c9e2f5;
+    margin-top: 1.6em;
+    text-shadow: 0 1px 4px #000;
+}
+#toolbar {
+    top: 8em;
+    right: 10em;
+    display: flex;
+    gap: 6em;
+}
+#toolbar button {
+    height: 2.4em;
+    min-width: 2.4em;
+    font-size: 16em;
+    line-height: 1;
+    display: grid;
+    place-items: center;
+    border-width: 1px;
+}
+#toolbar svg {
+    width: 1.4em;
+    height: 1.4em;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+}
+#toolbar .cross, #btn-sound[aria-pressed=true] .waves { display: none; }
+#btn-sound[aria-pressed=true] .cross { display: block; }
+#btn-auto, #btn-skip { padding: 0 .75em; }
+#toolbar #btn-auto.active { color: #b9ffbd; border-color: #78ec9e; background: #104235; }
+#panel {
+    inset: 0;
+    display: flex;
+    align-items: center;
+    flex-direction: column;
+    justify-content: center;
+    background: rgba(2, 10, 30, .82);
+}
+#panel-stage { margin: 0 0 .5em; }
+#panel-title { font-size: 42em; color: #ffdf79; font-weight: 900; }
+#panel-detail { font-size: 20em; margin: .7em 0 1.6em; }
+@media (max-width: 560px) {
+    #title-menu { top: 55em; }
+    #title-menu .route { font-size: 20em; }
+    .menu-actions { width: 462em; }
+    .menu-actions button { font-size: 24em; }
+    .menu-actions .primary { font-size: 26em; }
+    .hint { font-size: 19em; }
+    #toolbar button { font-size: 20em; }
+}
+
+@media (pointer: coarse) {
+    #game-container.in-level {
+        margin-bottom: var(--controls-height);
+        overflow: visible;
+    }
+    .playing #touch-controls {
+        top: var(--controls-height);
+        left: calc(-1 * var(--gutter));
+        width: calc(100% + 2 * var(--gutter));
+    }
+}
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 450px) {
+    #dpad .dpad-btn, #action-buttons .action-btn {
+        width: 46px;
+        height: 46px;
+        min-width: 40px;
+        min-height: 40px;
+        font-size: 13px;
+    }
+    #dpad, #dpad .dpad-row, #action-buttons { gap: 4px; }
+    #dpad { align-items: flex-start; }
+}
+@media (pointer: coarse) and (max-width: 380px) {
+    #dpad .dpad-btn, #action-buttons .action-btn {
+        width: 44px;
+        height: 44px;
+        min-width: 42px;
+        min-height: 42px;
+    }
 }

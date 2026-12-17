@@ -14,7 +14,7 @@
       ]
     },
     {
-      "source": "/(game\\.js|style\\.css)",
+      "source": "/(game\\.js|menu\\.js|adventure\\.js|actors\\.js|style\\.css)",
       "headers": [
         {
           "key": "Cache-Control",

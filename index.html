@@ -41,10 +41,51 @@
                 <div id="loading-bar"></div>
             </div>
             <p id="loading-text">載入中... 0%</p>
+            <button id="btn-reload" type="button" hidden>重新載入</button>
             <p class="loading-hint">建議橫持手機 · 點螢幕開始 · 左右虛擬鍵操作</p>
         </div>
 
         <canvas id="game-canvas" width="960" height="540"></canvas>
+
+        <section id="title-menu" class="game-menu" hidden>
+            <h1>喵布布的復仇</h1>
+            <p class="english-title" lang="en">MeowBuBu’s Revenge</p>
+            <p class="route">八大世界　◆　33 關　◆　九場首領戰</p>
+            <div class="menu-actions">
+                <button id="btn-start" class="primary" type="button">開始冒險</button>
+                <button id="btn-new" type="button" hidden>重新冒險</button>
+                <button id="btn-classic" type="button">經典戰役</button>
+                <button id="btn-demo" type="button">自動掛機</button>
+            </div>
+            <p class="hint" id="title-hint"></p>
+        </section>
+
+        <div id="toolbar" hidden>
+            <button id="btn-skip" type="button" hidden>跳過序章</button>
+            <button id="btn-auto" type="button" aria-label="自動掛機" hidden>掛機</button>
+            <button id="btn-sound" type="button" aria-label="靜音" title="靜音 (M)">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M3 9h4l5-4v14l-5-4H3Z" fill="currentColor"/>
+                    <path class="waves" d="M15 8q4 4 0 8m3-11q7 7 0 14"/>
+                    <path class="cross" d="m16 9 6 6m-6 0 6-6"/>
+                </svg>
+            </button>
+            <button id="btn-pause" type="button" aria-label="暫停" title="暫停 (Esc)" hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h4v14H6zm8 0h4v14h-4z" fill="currentColor"/></svg>
+            </button>
+        </div>
+
+        <section id="panel" class="game-menu" aria-labelledby="panel-title" hidden>
+            <p id="panel-stage"></p>
+            <h2 id="panel-title"></h2>
+            <p id="panel-detail"></p>
+            <div class="menu-actions">
+                <button id="btn-primary" class="primary" type="button"></button>
+                <button id="btn-retry" type="button">重試本關</button>
+                <button id="btn-back" type="button">回標題</button>
+            </div>
+            <p class="hint" id="panel-hint"></p>
+        </section>
 
         <div id="touch-controls" aria-hidden="true">
             <div id="dpad">
@@ -70,8 +111,6 @@
                     <span class="btn-label">攻</span>
                 </div>
             </div>
-
-            <button type="button" id="btn-auto" class="util-btn" aria-label="自動掛機">掛機</button>
         </div>
     </div>
 
@@ -83,6 +122,9 @@
             return false;
         };
     </script>
+    <script src="actors.js"></script>
+    <script src="adventure.js"></script>
+    <script src="menu.js"></script>
     <script src="game.js"></script>
 </body>
 </html>

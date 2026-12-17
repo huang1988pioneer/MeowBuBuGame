@@ -15,13 +15,20 @@ const mime = {
 };
 
 const root = __dirname;
-const port = 5500;
+const port = Number(process.env.PORT || 5500);
+const host = process.env.HOST || '0.0.0.0';
 
 http.createServer((req, res) => {
-  let url = decodeURIComponent(req.url.split('?')[0]);
+  let url;
+  try {
+    url = decodeURIComponent(req.url.split('?')[0]);
+  } catch {
+    res.writeHead(400);
+    return res.end('Bad request');
+  }
   if (url === '/') url = '/index.html';
   const file = path.normalize(path.join(root, url));
-  if (!file.startsWith(root)) {
+  if (!file.startsWith(root + path.sep) || file.includes('\0')) {
     res.writeHead(403);
     return res.end('Forbidden');
   }
@@ -37,7 +44,7 @@ http.createServer((req, res) => {
     });
     res.end(data);
   });
-}).listen(port, '0.0.0.0', () => {
+}).listen(port, host, () => {
   // 綁 0.0.0.0 讓區網手機可用 http://電腦IP:5500 連線
   console.log(`MeowBuBuGame -> http://localhost:${port}`);
   console.log(`Mobile (LAN)  -> http://<your-pc-ip>:${port}`);

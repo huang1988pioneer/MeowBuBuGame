@@ -5,3 +5,7 @@ tools/
 
 # Source reference images (not loaded by the game at runtime)
 assets/source/
+
+# Development only
+editor/
+tests/

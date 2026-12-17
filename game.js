@@ -122,8 +122,8 @@ if (ctx) {
 }
 
 // ── Timing ──
-let lastTime = 0;
-let deltaTime = 0;
+let lastTime = null;
+let accumulated = 0;
 const TARGET_FPS = 60;
 const FRAME_TIME = 1000 / TARGET_FPS;
 
@@ -189,8 +189,11 @@ const Layout = {
         vh = Math.max(160, Math.floor(vh));
 
         const primarilyTouch = Compat.isPrimarilyTouch();
+        const touchPlay = primarilyTouch && container.classList.contains('in-level');
+        // Use the letterbox space for controls, leaving the hero's feet visible.
+        const controlsHeight = touchPlay ? (vh > vw ? 152 : Math.min(66, Math.round(vh * 0.14))) : 0;
         const maxW = primarilyTouch ? vw : Math.min(vw, 960);
-        const maxH = primarilyTouch ? vh : Math.min(vh, 540);
+        const maxH = primarilyTouch ? vh - controlsHeight : Math.min(vh, 540);
 
         let w = maxW;
         let h = Math.floor(w * 9 / 16);
@@ -201,6 +204,9 @@ const Layout = {
         // 最小可玩尺寸
         if (w < 320) { w = Math.min(320, vw); h = Math.floor(w * 9 / 16); }
 
+        container.style.setProperty('--unit', w / W + 'px');
+        container.style.setProperty('--controls-height', controlsHeight + 'px');
+        container.style.setProperty('--gutter', (touchPlay ? Math.min((vw - w) / 2, 116) : 0) + 'px');
         container.style.width = w + 'px';
         container.style.height = h + 'px';
         container.style.maxWidth = '100%';
@@ -309,6 +315,8 @@ const SFX = (() => {
 
     return {
         init,
+        get muted() { return muted; },
+        setMuted(value) { muted = value; },
         jump()    { tone(280, 'sine', 0.12, 560, 0.06); },
         attack()  { tone(180, 'triangle', 0.08, 90, 0.08); noise(0.05, 0.04); },
         hit()     { noise(0.08, 0.12); tone(100, 'square', 0.05, 50, 0.06); },
@@ -375,33 +383,10 @@ const Assets = {
         'world6':     'assets/bg/world6.png',
         'world7':     'assets/bg/world7.png',
         'world8':     'assets/bg/world8.png',
-        // Hero sprites (individual frames)
-        'hero_idle':    'assets/sprites/hero_idle.png',
-        'hero_walk1':   'assets/sprites/hero_walk1.png',
-        'hero_walk2':   'assets/sprites/hero_walk2.png',
-        'hero_walk3':   'assets/sprites/hero_walk3.png',
-        'hero_walk4':   'assets/sprites/hero_walk4.png',
-        'hero_run':     'assets/sprites/hero_run.png',
-        'hero_attack1': 'assets/sprites/hero_attack1.png',
-        'hero_attack2': 'assets/sprites/hero_attack2.png',
-        'hero_hurt':    'assets/sprites/hero_hurt.png',
-        'hero_dead':    'assets/sprites/hero_dead.png',
-        // Enemy sprites (individual frames)
-        'enemy_idle':   'assets/sprites/enemy_idle.png',
-        'enemy_walk1':  'assets/sprites/enemy_walk1.png',
-        'enemy_walk2':  'assets/sprites/enemy_walk2.png',
-        'enemy_atk':    'assets/sprites/enemy_atk.png',
-        'enemy_hurt':   'assets/sprites/enemy_hurt.png',
-        // Boss sprites
-        'boss_idle1':   'assets/sprites/boss_idle1.png',
-        'boss_idle2':   'assets/sprites/boss_idle2.png',
-        'boss_idle3':   'assets/sprites/boss_idle3.png',
-        'boss_idle4':   'assets/sprites/boss_idle4.png',
-        'boss_atk1':    'assets/sprites/boss_atk1.png',
-        'boss_atk2':    'assets/sprites/boss_atk2.png',
-        'boss_atk3':    'assets/sprites/boss_atk3.png',
-        'boss_atk4':    'assets/sprites/boss_atk4.png',
-        'boss_portrait':'assets/sprites/boss_portrait.png',
+        'bubu':       'assets/sprites/cast/bubu.png',
+        'calico':     'assets/sprites/cast/calico.png',
+        'captain':    'assets/sprites/cast/captain.png',
+        'emperor':    'assets/sprites/cast/emperor.png',
         // Fish
         'fish_r1':      'assets/sprites/fish_r1.png',
         'fish_r2':      'assets/sprites/fish_r2.png',
@@ -413,37 +398,28 @@ const Assets = {
         'bullet_purple':'assets/sprites/bullet_purple.png',
     },
 
-    load(onProgress, onComplete) {
+    async load(onProgress) {
         const keys = Object.keys(this.paths);
         this.total = keys.length;
-        if (this.total === 0) { onComplete(); return; }
-
-        for (const key of keys) {
-            const img = new Image();
-            img.onload = () => {
-                this.loaded++;
-                onProgress(this.loaded / this.total);
-                if (this.loaded >= this.total) onComplete();
-            };
-            img.onerror = () => {
-                console.warn(`Failed to load: ${this.paths[key]}`);
-                // Create a fallback magenta placeholder
-                const c = document.createElement('canvas');
-                c.width = 64; c.height = 64;
-                const x = c.getContext('2d');
-                x.fillStyle = '#f0f';
-                x.fillRect(0, 0, 64, 64);
-                x.fillStyle = '#000';
-                x.font = '10px sans-serif';
-                x.fillText(key, 4, 32);
-                this.images[key] = c;
-                this.loaded++;
-                onProgress(this.loaded / this.total);
-                if (this.loaded >= this.total) onComplete();
-            };
-            img.src = this.paths[key];
-            this.images[key] = img;
-        }
+        await Promise.all(keys.map(async key => {
+            for (let attempt = 0; attempt < 2; attempt++) {
+                const img = new Image();
+                const ok = await new Promise(resolve => {
+                    img.onload = () => resolve(true);
+                    img.onerror = () => resolve(false);
+                    img.src = this.paths[key] + (attempt ? '?retry=1' : '');
+                });
+                if (!ok) continue;
+                const sprite = Cast[key];
+                if (sprite && (img.width % sprite.size || img.height % sprite.size ||
+                    img.width * img.height !== sprite.size * sprite.size * sprite.feet.length)) continue;
+                this.images[key] = img;
+                break;
+            }
+            // A missing backdrop can use the gradient. Never start with invisible actors.
+            if (!this.images[key] && Cast[key]) throw new Error('Missing character sheet: ' + key);
+            onProgress(++this.loaded / this.total);
+        }));
     },
 
     get(key) {
@@ -479,7 +455,7 @@ const Input = {
         attack: false, attackHeld: false,
         special: false, specialHeld: false,
         ultimate: false,
-        autoToggle: false, anyTap: false,
+        anyTap: false,
         // 按住連發計時（幀）
         _atkCd: 0, _skillCd: 0
     },
@@ -495,7 +471,6 @@ const Input = {
         this._touchState.special = false;
         this._touchState.ultimate = false;
         this._touchState.jump = false;
-        this._touchState.autoToggle = false;
         this._mouse.attack = false;
         if (this._holdAtkCd > 0) this._holdAtkCd--;
         // 按住連發：攻擊／技能
@@ -519,6 +494,19 @@ const Input = {
         }
         // left/right/up/down/jumpHeld 在 pointerup 清除
         // _auto 由 AutoPlay 每幀重設
+    },
+
+    releaseAll() {
+        this.keys = {};
+        this.codes = {};
+        this.justPressed = {};
+        this.justPressedCode = {};
+        this._keyCodes = { down: {}, just: {} };
+        this._mouse.attack = this._mouse.attackHeld = false;
+        this._holdAtkCd = 0;
+        for (const release of TouchUI.releases) release();
+        this.clearAuto();
+        this.reset();
     },
 
     clearAuto() {
@@ -654,11 +642,10 @@ const Input = {
     wantStart() {
         return this.isJustPressed('Enter') || this.isCodeJustPressed('Enter') || this._touchState.anyTap;
     },
-    /** 掛機模式切換：H / P / 手機「掛機」鈕 */
+    /** 掛機模式切換：H / P */
     wantAutoToggle() {
         return this.isJustPressed('h') || this.isJustPressed('H') || this.isCodeJustPressed('KeyH') ||
-            this.isJustPressed('p') || this.isJustPressed('P') || this.isCodeJustPressed('KeyP') ||
-            this._touchState.autoToggle;
+            this.isJustPressed('p') || this.isJustPressed('P') || this.isCodeJustPressed('KeyP');
     }
 };
 
@@ -668,6 +655,7 @@ const Input = {
 // ================================================================
 const TouchUI = {
     _touchDevice: null,
+    releases: [],
 
     /** 是否為觸控優先裝置（桌面滑鼠為主則 false，即使有觸控螢幕） */
     isTouchDevice() {
@@ -696,6 +684,7 @@ const TouchUI = {
         } catch (e) {
             on = false;
         }
+        btn.setAttribute('aria-pressed', String(on));
         if (on) {
             btn.classList.add('active');
             btn.textContent = '掛機中';
@@ -777,9 +766,7 @@ const TouchUI = {
             window.addEventListener('mouseup', onMouseUp);
         });
 
-        Compat.on(document, 'visibilitychange', () => {
-            if (document.hidden) releaseAll();
-        });
+        this.releases.push(releaseAll);
     },
 
     init() {
@@ -842,49 +829,12 @@ const TouchUI = {
             () => {}
         );
 
-        this.bindHold(document.getElementById('btn-auto'),
-            () => { Input._touchState.autoToggle = true; },
-            () => {}
-        );
-
-        // 點畫面開始／確認（避開虛擬鍵）
-        const menuTap = (e) => {
-            if (domClosest(e.target, '.dpad-btn, .action-btn, .util-btn, #dpad, #action-buttons, #btn-auto')) {
-                return;
-            }
-            try { SFX.init(); } catch (err) {}
-            Input._touchState.anyTap = true;
-            // 協助部分瀏覽器取得鍵盤焦點
-            try { if (gameCanvas && gameCanvas.focus) gameCanvas.focus(); } catch (err) {}
-        };
-
-        Compat.on(gameCanvas, 'mousedown', menuTap);
-        Compat.on(gameCanvas, 'click', menuTap);
-        if (this.isTouchDevice()) {
-            Compat.on(gameCanvas, 'touchstart', menuTap, { passive: true });
-        }
-
-        const container = document.getElementById('game-container');
-        if (container) {
-            Compat.on(container, 'click', (e) => {
-                if (domClosest(e.target, '.dpad-btn, .action-btn, .util-btn, #dpad, #action-buttons, #btn-auto')) return;
-                menuTap(e);
-            });
-            if (this.isTouchDevice()) {
-                Compat.on(container, 'touchstart', (e) => {
-                    if (domClosest(e.target, '.dpad-btn, .action-btn, .util-btn, #dpad, #action-buttons, #btn-auto')) return;
-                    menuTap(e);
-                }, { passive: true });
-            }
-        }
-
-        const loading = document.getElementById('loading-screen');
-        if (loading) {
-            Compat.on(loading, 'click', menuTap);
-            if (this.isTouchDevice()) {
-                Compat.on(loading, 'touchstart', menuTap, { passive: true });
-            }
-        }
+        // A single tap advances exactly one dialogue line (avoid synthetic mouse events).
+        Compat.on(gameCanvas, 'click', () => {
+            SFX.init();
+            if (Game.state === 'PROLOGUE') Input._touchState.anyTap = true;
+            if (Game.state === 'TITLE') Menu.primary();
+        });
 
         // 觸控裝置才攔預設手勢（桌面 Firefox 勿全局 preventDefault）
         if (this.isTouchDevice()) {
@@ -898,14 +848,6 @@ const TouchUI = {
             Compat.on(document, 'gesturestart', (e) => { e.preventDefault(); }, { passive: false });
             Compat.on(document, 'gesturechange', (e) => { e.preventDefault(); }, { passive: false });
 
-            let lastTouchEnd = 0;
-            Compat.on(document, 'touchend', (e) => {
-                const now = Date.now();
-                if (now - lastTouchEnd <= 300) {
-                    if (e.cancelable) e.preventDefault();
-                }
-                lastTouchEnd = now;
-            }, { passive: false });
         }
 
         const refresh = () => {
@@ -968,6 +910,8 @@ function forceCodeFromKeyCode(kc) {
 }
 
 Compat.on(window, 'keydown', (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (Menu.handleKey(e)) return;
     // 忽略長按系統 repeat 造成的「一直 justPressed」；連砍由 hold 計時處理
     const isRepeat = !!e.repeat;
     const key = normalizeKey(e);
@@ -1058,8 +1002,7 @@ Compat.on(window, 'keyup', (e) => {
 // 滑鼠左鍵 = 近戰（桌面後備，避開虛擬鍵）
 Compat.on(window, 'mousedown', (e) => {
     if (e.button !== 0) return;
-    if (domClosest(e.target, '.dpad-btn, .action-btn, .util-btn, #dpad, #action-buttons, #btn-auto')) return;
-    // 僅在遊戲進行中當攻擊；選單仍用 click → anyTap
+    if (e.target !== gameCanvas || Game.state !== 'LEVEL' || Game.paused) return;
     Input._mouse.attack = true;
     Input._mouse.attackHeld = true;
     try { SFX.init(); } catch (err) {}
@@ -1068,11 +1011,13 @@ Compat.on(window, 'mouseup', (e) => {
     if (e.button !== 0) return;
     Input._mouse.attackHeld = false;
 });
-Compat.on(window, 'blur', () => {
-    Input._mouse.attackHeld = false;
-    Input.codes = {};
-    Input.keys = {};
-    Input._keyCodes.down = {};
+function leaveGame() {
+    Input.releaseAll();
+    if (!AutoPlay.enabled && Game.state === 'LEVEL') Game.pause();
+}
+Compat.on(window, 'blur', leaveGame);
+Compat.on(document, 'visibilitychange', () => {
+    if (document.hidden) leaveGame();
 });
 
 // TouchUI / Layout 延後到 AutoPlay 宣告後再 init（避免 const TDZ）
@@ -1349,7 +1294,7 @@ class Player {
                     this.addUlt(6);
                 }
             }
-            if (level.boss && aabb(hitbox, level.boss) && !level.boss.dead) {
+            if (level.boss && !level.boss.introTimer && aabb(hitbox, level.boss) && !level.boss.dead) {
                 level.boss.takeDamage(1, this.dir);
                 this.addUlt(8);
             }
@@ -1385,7 +1330,10 @@ class Player {
         // Boundaries
         if (this.x < 0) this.x = 0;
         if (this.x + this.w > level.w) this.x = level.w - this.w;
-        if (this.y > 650) this.takeDamage(99);
+        if (this.y > 650) {
+            this.invincibility = 0;
+            this.takeDamage(99);
+        }
 
         // Animation
         this.animTimer++;
@@ -1528,7 +1476,7 @@ class Player {
                 Particles.emit(e.x + e.w / 2, e.y + e.h / 2, 12, '#fa0', 'explode');
             }
         }
-        if (level.boss && !level.boss.dead && aabb(aoe, level.boss)) {
+        if (level.boss && !level.boss.introTimer && !level.boss.dead && aabb(aoe, level.boss)) {
             level.boss.takeDamage(6, this.dir);
             this.score += 80;
             Particles.emit(level.boss.x + level.boss.w / 2, level.boss.y + level.boss.h / 2, 20, '#f4f', 'explode');
@@ -1594,7 +1542,7 @@ class Player {
         // Blink only in the last ~0.7s of i-frames; solid shield for most of the duration
         const blinkPhase = this.invincibility > 0 && this.invincibility < 42 &&
             this.ultTimer <= 0 && Math.floor(this.invincibility / 3) % 2 === 0;
-        if (blinkPhase) return;
+
 
         const ax = this.x + this.w / 2;
         const ay = this.y + this.h / 2;
@@ -1652,46 +1600,16 @@ class Player {
             context.restore();
         }
 
+        let frame = 0;
+        if (this.state === 'walk' || this.state === 'run') frame = [1, 2, 3, 2][this.frame];
+        if (this.state === 'jump') frame = 4;
+        if (this.state === 'fall') frame = 5;
+        if (this.state === 'attack') frame = this.attackTimer > 9 ? 6 : 7;
+        if (this.invincibility > I_FRAMES_HURT - 12) frame = 5;
+        if (this.dead) frame = 8;
         context.save();
-        context.translate(this.x + this.w / 2, this.y + this.h / 2);
-        if (this.dir === -1) context.scale(-1, 1);
-
-        let img;
-        const drawW = 64, drawH = 72;
-
-        switch (this.state) {
-            case 'idle':
-                img = Assets.get('hero_idle');
-                break;
-            case 'walk':
-                img = Assets.get('hero_walk' + ((this.frame % 4) + 1));
-                break;
-            case 'run':
-                img = Assets.get('hero_run');
-                break;
-            case 'jump':
-            case 'fall':
-                img = Assets.get('hero_run'); // Dash pose in air
-                break;
-            case 'attack':
-                img = Assets.get(this.attackTimer > 9 ? 'hero_attack1' : 'hero_attack2');
-                break;
-            case 'hurt':
-                img = Assets.get('hero_hurt');
-                break;
-            case 'dead':
-                img = Assets.get('hero_dead');
-                break;
-            default:
-                img = Assets.get('hero_idle');
-        }
-
-        if (img && img.width) {
-            safeDrawImage(context, img, -drawW / 2, -drawH / 2, drawW, drawH);
-        } else {
-            context.fillStyle = '#f0f';
-            context.fillRect(-this.w / 2, -this.h / 2, this.w, this.h);
-        }
+        if (blinkPhase) context.globalAlpha = 0.65;
+        Cast.draw(context, 'bubu', frame, ax, this.y + this.h, 56, this.dir);
         context.restore();
     }
 }
@@ -1818,33 +1736,10 @@ class Enemy {
     }
 
     draw(context) {
-        if (this.dead) {
-            if (this.deathTimer < 30) {
-                context.globalAlpha = 1 - this.deathTimer / 30;
-                context.save();
-                context.translate(this.x + this.w / 2, this.y + this.h / 2 + this.deathTimer * 0.5);
-                context.rotate(this.deathTimer * 0.05);
-                const img = Assets.get('enemy_hurt');
-                if (img) safeDrawImage(context, img, -24, -24, 48, 48);
-                context.restore();
-                context.globalAlpha = 1;
-            }
-            return;
-        }
-
+        const frame = this.dead || this.state === 'hurt' ? 3 : this.state === 'attack' ? 2 : this.frame;
         context.save();
-        context.translate(this.x + this.w / 2, this.y + this.h / 2);
-        if (this.dir === -1) context.scale(-1, 1);
-
-        let img;
-        if (this.state === 'hurt') img = Assets.get('enemy_hurt');
-        else if (this.state === 'attack') img = Assets.get('enemy_atk');
-        else img = Assets.get(this.frame === 0 ? 'enemy_walk1' : 'enemy_walk2');
-
-        const s = 44;
-        if (img) safeDrawImage(context, img, -s / 2, -s / 2, s, s);
-        else { context.fillStyle = '#f80'; context.fillRect(-14, -14, 28, 28); }
-
+        if (this.dead) context.globalAlpha = Math.max(0, 1 - this.deathTimer / 30);
+        Cast.draw(context, 'calico', frame, this.x + this.w / 2, this.y + this.h, 38, this.dir);
         context.restore();
     }
 }
@@ -1853,24 +1748,28 @@ class Enemy {
 //  BOSS (魚怪大盜)
 // ================================================================
 class Boss {
-    constructor(x, y) {
-        this.x = x; this.y = y;
-        this.w = 80; this.h = 90;
-        this.vx = 0; this.vy = 0;
+    constructor(x, y, world = 1, final = false) {
+        this.final = final;
+        this.name = final ? '深淵鯊皇' : '魚怪大盜';
+        this.sprite = final ? 'emperor' : 'captain';
+        this.x = x;
+        this.y = y;
+        this.w = final ? 108 : 80;
+        this.h = final ? 120 : 90;
         this.dir = -1;
-        this.maxHp = 25;
-        this.hp = 25;
+        this.world = world;
+        this.maxHp = final ? 72 : 20 + world * 2;
+        this.hp = this.maxHp;
         this.dead = false;
         this.state = 'idle';
         this.phase = 1;
         this.timer = 0;
-        this.attackCooldown = 0;
-        this.frame = 0;
-        this.animTimer = 0;
         this.hurtFlash = 0;
         this.deathTimer = 0;
-        this.introTimer = 120; // Boss intro animation
-        this.shownPortrait = false;
+        this.introTimer = 100;
+        this.eruptionTimer = 0;
+        this.columns = [];
+        this.attacks = 0;
     }
 
     update(level, player) {
@@ -1878,190 +1777,149 @@ class Boss {
             this.introTimer--;
             return;
         }
-
         if (this.dead) {
             this.deathTimer++;
-            if (this.deathTimer % 8 === 0) {
-                Particles.emit(
-                    this.x + Math.random() * this.w,
-                    this.y + Math.random() * this.h,
-                    5, '#a0f', 'explode'
-                );
+            if (this.deathTimer % 5 === 0) {
+                Particles.emit(this.x + Math.random() * this.w, this.y + Math.random() * this.h, 6, '#ffac46', 'explode');
                 Camera.shake(3, 4);
             }
             return;
         }
+        if (this.hurtFlash > 0) this.hurtFlash--;
+        const phase = this.hp <= this.maxHp * 0.3 ? 3 : this.hp <= this.maxHp * 0.6 ? 2 : 1;
+        if (phase !== this.phase) {
+            this.phase = phase;
+            SFX.bossRoar();
+            Camera.shake(8, 18);
+        }
 
         this.timer++;
-        if (this.hurtFlash > 0) this.hurtFlash--;
-        if (this.attackCooldown > 0) this.attackCooldown--;
-
-        // Phase transitions
-        if (this.hp <= this.maxHp * 0.6 && this.phase === 1) {
-            this.phase = 2;
-            SFX.bossRoar();
-            Camera.shake(8, 20);
-        }
-        if (this.hp <= this.maxHp * 0.3 && this.phase === 2) {
-            this.phase = 3;
-            SFX.bossRoar();
-            Camera.shake(10, 30);
-        }
-
-        // AI
-        const dx = player.x - this.x;
-        const dist = Math.abs(dx);
-        this.dir = dx < 0 ? -1 : 1;
-
+        const dx = player.x + player.w / 2 - (this.x + this.w / 2);
         if (this.state === 'idle') {
-            // Move toward player
-            const spd = 1 + this.phase * 0.5;
-            if (dist > 100) {
-                this.x += (dx > 0 ? spd : -spd);
+            this.dir = dx < 0 ? -1 : 1;
+            if (Math.abs(dx) > 100) this.x += this.dir * (1 + this.phase * 0.5);
+            if (this.timer >= 90 - this.world * 2 - this.phase * 12) {
+                // Lock facing during the warning so the player can jump over the charge.
+                this.state = 'windup';
+                this.timer = 0;
+                this.attacks++;
+                if (this.final && this.attacks % 2 === 1) {
+                    this.eruptionTimer = 72;
+                    const target = player.x + player.w / 2;
+                    this.columns = [target];
+                    if (this.phase >= 2) this.columns.push(target + (target < level.w / 2 ? 210 : -210));
+                    if (this.phase >= 3) this.columns.push(target + (target < level.w / 2 ? 420 : -420));
+                }
             }
-            if (this.timer > (90 - this.phase * 20)) {
+        } else if (this.state === 'windup') {
+            if (this.timer >= 30) {
                 this.state = 'attack';
                 this.timer = 0;
+                if (this.phase >= 2 || this.world >= 4 || this.final) {
+                    const x = this.x + this.w / 2;
+                    const y = this.y + this.h * 0.7;
+                    const count = this.final ? this.phase + 1 : Math.max(1, this.phase - 1 + Math.floor(this.world / 6));
+                    for (let i = 0; i < count; i++) {
+                        level.projectiles.push(new Projectile(x, y, this.dir, false, { vy: -i * 1.6, speed: 6 }));
+                    }
+                    SFX.shoot();
+                }
             }
         } else if (this.state === 'attack') {
-            // Charge at player
-            const chargeSpeed = 3 + this.phase;
-            this.x += this.dir * chargeSpeed;
-
-            if (this.timer > 40) {
+            this.x += this.dir * (this.phase + (this.final ? 6 : 4));
+            if (this.timer >= 40) {
                 this.state = 'idle';
                 this.timer = 0;
             }
+        }
+        this.x = Math.max(0, Math.min(level.w - this.w, this.x));
 
-            // Shoot projectiles
-            if (this.phase >= 2 && this.attackCooldown === 0 && this.timer === 15) {
-                this.attackCooldown = 30;
-                SFX.shoot();
-                level.projectiles.push(new Projectile(this.x + this.w / 2, this.y + this.h / 2, -1, false));
-                if (this.phase >= 3) {
-                    level.projectiles.push(new Projectile(this.x + this.w / 2, this.y + this.h / 2, 1, false));
-                    level.projectiles.push(new Projectile(this.x + this.w / 2, this.y + this.h / 3, -1, false));
+        if (this.eruptionTimer > 0) {
+            this.eruptionTimer--;
+            if (this.eruptionTimer === 18) {
+                SFX.bossRoar();
+                Camera.shake(5, 12);
+            }
+            if (this.eruptionTimer > 0 && this.eruptionTimer <= 18) {
+                for (const x of this.columns) {
+                    if (player.x + player.w > x - 36 && player.x < x + 36) player.takeDamage(1);
                 }
             }
         }
 
-        // Boundary
-        if (this.x < 0) this.x = 0;
-        if (this.x > level.w - this.w) this.x = level.w - this.w;
-
-        // Stomp boss from above (small damage + bounce), else contact damage
-        if (aabb(this, player) && !player.dead && this.introTimer === 0) {
-            if (isStomp(player, this)) {
-                doStomp(player, this, 1, 20);
-            } else if (player.invincibility <= 0) {
-                player.takeDamage(1);
-            }
-        }
-
-        // Animation
-        this.animTimer++;
-        if (this.animTimer >= 10) {
-            this.animTimer = 0;
-            this.frame = (this.frame + 1) % 4;
+        if (aabb(this, player) && !player.dead) {
+            if (isStomp(player, this)) doStomp(player, this, 1, 20);
+            else player.takeDamage(1);
         }
     }
 
-    takeDamage(dmg, fromDir) {
+    takeDamage(dmg) {
         if (this.dead || this.introTimer > 0) return;
-        this.hp -= dmg;
+        this.hp = Math.max(0, this.hp - dmg);
         this.hurtFlash = 10;
         Camera.shake(4, 6);
         SFX.hit();
         Particles.emit(this.x + this.w / 2, this.y + this.h / 2, 6, '#f4f', 'explode');
-
-        if (this.hp <= 0) {
+        if (this.hp === 0) {
             this.dead = true;
-            this.hp = 0;
+            this.eruptionTimer = 0;
             SFX.bossRoar();
             Camera.shake(12, 40);
-            for (let i = 0; i < 40; i++) {
-                setTimeout(() => {
-                    Particles.emit(
-                        this.x + Math.random() * this.w,
-                        this.y + Math.random() * this.h,
-                        3, ['#f44', '#fa0', '#a0f', '#0ff'][Math.floor(Math.random() * 4)], 'explode'
-                    );
-                }, i * 50);
-            }
         }
     }
 
     draw(context) {
         if (this.dead && this.deathTimer > 120) return;
-
-        // Boss intro: portrait flash
+        context.save();
         if (this.introTimer > 0) {
-            // Draw boss portrait centered
-            const alpha = Math.min(1, (120 - this.introTimer) / 30);
-            context.save();
-            context.globalAlpha = alpha;
-            const portrait = Assets.get('boss_portrait');
-            if (portrait && portrait.width) {
-                const pw = 200, ph = 270;
-                // Draw in screen space (before camera transform)
-                context.translate(Camera.x, 0);
-                safeDrawImage(context, portrait, W / 2 - pw / 2, H / 2 - ph / 2 - 30, pw, ph);
-                // Boss name
-                context.fillStyle = '#f44';
-                context.font = 'bold 28px "Noto Sans TC", sans-serif';
-                context.textAlign = 'center';
-                context.shadowColor = '#000';
-                context.shadowBlur = 6;
-                context.fillText('BOSS - 魚怪大盜', W / 2 + Camera.x, H / 2 + ph / 2 - 10);
-                context.shadowBlur = 0;
-                context.textAlign = 'left';
-            }
+            context.translate(Camera.x, 0);
+            context.fillStyle = 'rgba(8, 5, 26, 0.58)';
+            context.fillRect(0, 0, W, H);
+            context.globalAlpha = Math.min(1, (100 - this.introTimer) / 16, this.introTimer / 12);
+            Cast.draw(context, this.sprite, this.final ? 5 : 0, W / 2, 350, 232, -1);
+            context.fillStyle = '#ffde82';
+            context.font = '900 32px "Noto Sans TC", sans-serif';
+            context.textAlign = 'center';
+            context.shadowColor = '#000';
+            context.shadowBlur = 6;
+            context.fillText(this.name, W / 2, 403);
             context.restore();
             return;
         }
-
-        context.save();
-        context.translate(this.x + this.w / 2, this.y + this.h / 2);
-        if (this.dir === 1) context.scale(-1, 1);
-
-        // Hurt flash
-        if (this.hurtFlash > 0 && this.hurtFlash % 2 === 0) {
-            context.globalAlpha = 0.5;
+        if (this.eruptionTimer > 0) {
+            const warning = this.eruptionTimer > 18;
+            for (const x of this.columns) {
+                context.fillStyle = warning ? 'rgba(255,67,24,.3)' : '#ff501a';
+                context.fillRect(x - 36, 0, 72, H - 50);
+                context.fillStyle = '#ffea88';
+                if (warning) {
+                    context.fillRect(x - 36, H - 56, 72, 6);
+                    context.font = '900 32px sans-serif';
+                    context.textAlign = 'center';
+                    context.fillText('!', x, H - 80);
+                } else {
+                    context.fillRect(x - 21, 0, 42, H - 50);
+                }
+            }
         }
-        // Death fade
+
+        const center = this.x + this.w / 2;
+        let frame = [0, 1, 0, 2][Math.floor(this.timer / 10) % 4];
+        if (this.state === 'windup') {
+            frame = this.eruptionTimer > 0 ? 5 : 3;
+            context.fillStyle = '#ffcb50';
+            context.font = '900 30px sans-serif';
+            context.textAlign = 'center';
+            context.fillText('!', center, this.y - 38);
+        }
+        if (this.state === 'attack') frame = 4;
+        if (this.hurtFlash > 0 && this.hurtFlash % 2 === 0) context.globalAlpha = 0.55;
         if (this.dead) {
+            frame = 5;
             context.globalAlpha = Math.max(0, 1 - this.deathTimer / 120);
-            context.rotate(this.deathTimer * 0.02);
         }
-
-        // Select frame
-        let img;
-        if (this.state === 'attack') {
-            img = Assets.get('boss_atk' + ((this.frame % 4) + 1));
-        } else {
-            img = Assets.get('boss_idle' + ((this.frame % 4) + 1));
-        }
-
-        const dw = 140, dh = 130;
-        if (img && img.width) {
-            safeDrawImage(context, img, -dw / 2, -dh / 2, dw, dh);
-        } else {
-            context.fillStyle = '#608';
-            context.fillRect(-40, -45, 80, 90);
-        }
-
+        Cast.draw(context, this.sprite, frame, center, this.y + this.h, this.final ? 154 : 112, this.dir);
         context.restore();
-
-        // Phase indicator glow
-        if (!this.dead && this.phase >= 2) {
-            context.save();
-            context.globalAlpha = 0.15 + Math.sin(Date.now() / 200) * 0.1;
-            context.fillStyle = this.phase >= 3 ? '#f00' : '#f80';
-            context.beginPath();
-            context.arc(this.x + this.w / 2, this.y + this.h / 2, 70, 0, Math.PI * 2);
-            context.fill();
-            context.restore();
-        }
     }
 }
 
@@ -2134,7 +1992,7 @@ class Projectile {
                     this.pierce--;
                 }
             }
-            if (level.boss && !level.boss.dead && !this.hitIds.has(level.boss) && aabb(box, level.boss)) {
+            if (level.boss && !level.boss.introTimer && !level.boss.dead && !this.hitIds.has(level.boss) && aabb(box, level.boss)) {
                 level.boss.takeDamage(this.damage, knock);
                 if (Game.player) {
                     Game.player.score += 15;
@@ -2149,6 +2007,7 @@ class Projectile {
                 this.pierce--;
             }
         } else {
+            if (level.boss && level.boss.dead) { this.dead = true; return; }
             if (aabb(box, Game.player) && !Game.player.dead) {
                 Game.player.takeDamage(this.damage);
                 this.dead = true;
@@ -2383,6 +2242,9 @@ const AutoPlay = {
     enabled: false,
     lastX: 0,
     stuckFrames: 0,
+    furthestX: 0,
+    noProgress: 0,
+    advanceFrames: 0,
     jumpCooldown: 0,
     actionCooldown: 0,
     retreatFrames: 0,
@@ -2398,7 +2260,10 @@ const AutoPlay = {
         this.actionCooldown = 0;
         this.retreatFrames = 0;
         this.lastX = 0;
-        if (!this.enabled) Input.clearAuto();
+        this.furthestX = this.noProgress = this.advanceFrames = 0;
+        this.thinkTick = 0;
+        Input.clearAuto();
+        if (!announce) this.statusTimer = 0;
         if (typeof TouchUI !== 'undefined') TouchUI.syncAutoButton();
         if (announce) {
             this.statusText = this.enabled ? '自動掛機 ON' : '自動掛機 OFF';
@@ -2417,10 +2282,10 @@ const AutoPlay = {
     /**
      * 每幀在 player.update 前呼叫：寫入 Input._auto
      */
-    think(player, level, state) {
+    think(player, level) {
         Input.clearAuto();
         if (this.statusTimer > 0) this.statusTimer--;
-        if (!this.enabled || !player || player.dead || !level) return;
+        if (!this.enabled || !player || player.dead || !level || (level.boss && (level.boss.introTimer || level.boss.dead))) return;
 
         this.thinkTick++;
         if (this.jumpCooldown > 0) this.jumpCooldown--;
@@ -2430,6 +2295,26 @@ const AutoPlay = {
         const px = player.x + player.w / 2;
         const py = player.y + player.h / 2;
         const feet = player.y + player.h;
+
+        // Moving back and forth below an unreachable pickup never triggers the
+        // stationary check. Give up on that target and run past it for one jump.
+        if (!level.boss) {
+            if (px > this.furthestX + 24) {
+                this.furthestX = px;
+                this.noProgress = 0;
+            } else if (++this.noProgress >= 180) {
+                this.noProgress = 0;
+                this.advanceFrames = 80;
+            }
+            if (this.advanceFrames > 0) {
+                this.advanceFrames--;
+                Input._auto.axisX = 1;
+                Input._auto.run = true;
+                Input._auto.jump = player.grounded;
+                Input._auto.jumpHeld = true;
+                return;
+            }
+        }
 
         // 卡住偵測（地面幾乎不動）
         if (Math.abs(player.x - this.lastX) < 0.6 && player.grounded) {
@@ -2494,7 +2379,7 @@ const AutoPlay = {
         }
 
         // 決定移動目標
-        let targetX = state === 'BOSS' ? (boss ? boss.x + boss.w / 2 : level.w * 0.5) : level.w - 60;
+        let targetX = boss ? boss.x + boss.w / 2 : level.w - 60;
         let targetY = player.y;
 
         const needHeal = player.hp <= 2 && heart;
@@ -2532,7 +2417,7 @@ const AutoPlay = {
         }
 
         // 無戰無物 → 向關卡終點推進
-        if (!needHeal && !bestEnemy && !fish && state !== 'BOSS') {
+        if (!needHeal && !bestEnemy && !fish && !boss) {
             ax = 1;
         }
 
@@ -2628,6 +2513,11 @@ const AutoPlay = {
             if (this.stuckFrames > 12) shouldJump = true;
         }
 
+        if (player.grounded && level.spikes.some(trap =>
+            trap.x < px + 90 && trap.x + trap.w > px && feet > trap.y)) {
+            shouldJump = true;
+        }
+
         // Boss 衝刺閃避
         if (boss && boss.state === 'attack' && bestEnemyDist < 200) {
             shouldJump = true;
@@ -2660,25 +2550,11 @@ const AutoPlay = {
     drawOverlay(ctx, W, H) {
         if (!this.enabled && this.statusTimer <= 0) return;
 
-        // 右上角掛機徽章
-        if (this.enabled) {
-            const pulse = 0.75 + Math.sin(Date.now() / 200) * 0.25;
-            const bx = W - 150;
-            const by = 56;
-            ctx.fillStyle = `rgba(20, 40, 20, ${0.75 * pulse})`;
-            ctx.fillRect(bx, by, 132, 28);
-            ctx.strokeStyle = '#6f6';
-            ctx.lineWidth = 2;
-            ctx.strokeRect(bx, by, 132, 28);
-            ctx.fillStyle = '#8f8';
-            ctx.font = 'bold 12px "Noto Sans TC", sans-serif';
-            ctx.textAlign = 'center';
-            ctx.fillText('🐱 自動掛機中', bx + 66, by + 19);
-            if (this.loopCount > 0) {
-                ctx.font = '9px "Press Start 2P", monospace';
-                ctx.fillStyle = '#aae';
-                ctx.fillText(`LOOP ${this.loopCount}`, bx + 66, by + 42);
-            }
+        if (this.enabled && this.loopCount > 0) {
+            ctx.font = '11px "Press Start 2P", monospace';
+            ctx.fillStyle = '#caffca';
+            ctx.textAlign = 'right';
+            ctx.fillText('LOOP ' + this.loopCount, W - 18, 76);
             ctx.textAlign = 'left';
         }
 
@@ -2705,11 +2581,12 @@ Layout.init();
 
 // ================================================================
 //  CAMPAIGN / LEVEL DATA (Avalonia 編輯器匯出的 data/*.json)
-//  有資料時優先使用；載入失敗則回退程序化 generateLevel
+//  編輯器提供經典戰役。匯出檔缺漏時仍能遊玩 33 關主線。
 // ================================================================
 const CampaignData = {
     loaded: false,
     campaign: null,
+    stages: [],
     levels: Object.create(null),
     scenes: Object.create(null),
 
@@ -2730,16 +2607,12 @@ const CampaignData = {
                 } catch (e) { /* skip missing level */ }
             }
 
-            // 保險：常見檔名
-            const fallbackIds = ['level1', 'level2', 'boss'];
-            for (let i = 0; i < fallbackIds.length; i++) {
-                const id = fallbackIds[i];
-                if (this.levels[id]) continue;
-                try {
-                    const lr = await fetch('data/levels/' + id + '.json', { cache: 'no-store' });
-                    if (lr.ok) this.levels[id] = await lr.json();
-                } catch (e) { /* ignore */ }
-            }
+            // Hide the optional editor campaign if an export is incomplete.
+            this.stages = stages.length && stages.every(stage => {
+                const data = this.levels[stage.levelId];
+                return data && data.width > 100 && Array.isArray(data.platforms) &&
+                    ['enemies', 'hearts', 'fish'].every(key => !data[key] || Array.isArray(data[key]));
+            }) ? stages : [];
 
             const prologueId = (this.campaign && this.campaign.prologue) || 'prologue';
             try {
@@ -2756,19 +2629,10 @@ const CampaignData = {
         }
     },
 
-    getLevelByState(stateName) {
-        if (!this.campaign || !this.campaign.stages) return null;
-        for (let i = 0; i < this.campaign.stages.length; i++) {
-            const s = this.campaign.stages[i];
-            if (s.state === stateName) return this.levels[s.levelId] || null;
-        }
-        return null;
-    },
-
     getPrologueTexts() {
         const id = (this.campaign && this.campaign.prologue) || 'prologue';
         const scene = this.scenes[id];
-        if (scene && scene.texts && scene.texts.length) return scene.texts.slice();
+        if (scene && Array.isArray(scene.texts) && scene.texts.length && scene.texts.every(text => typeof text === 'string')) return scene.texts.slice();
         return null;
     }
 };
@@ -2782,6 +2646,7 @@ function buildLevelFromData(data) {
     const gy = data.groundY != null ? data.groundY : 490;
     const level = {
         platforms: [],
+        spikes: [],
         enemies: [],
         projectiles: [],
         fish: [],
@@ -2829,55 +2694,16 @@ function buildLevelFromData(data) {
     if (data.boss) {
         level.boss = new Boss(data.boss.x, data.boss.y);
     } else if (data.type === 'boss') {
-        level.boss = new Boss(level.w - 250, gy - 100);
+        level.boss = new Boss(level.w - 250, gy - 90);
     }
 
     return level;
 }
 
-/**
- * 依狀態取得關卡：優先 JSON，否則程序化
- * @param {string} stateName LEVEL1 | LEVEL2 | BOSS
- * @param {{width:number,type:string,bg:string,groundY:number}} fallbackConfig
- */
-function loadLevelForState(stateName, fallbackConfig) {
-    const data = CampaignData.getLevelByState(stateName);
-    if (data) {
-        const built = buildLevelFromData(data);
-        if (built) return built;
-    }
-    // 依 levelId 直接嘗試
-    const map = { LEVEL1: 'level1', LEVEL2: 'level2', BOSS: 'boss' };
-    const id = map[stateName];
-    if (id && CampaignData.levels[id]) {
-        const built = buildLevelFromData(CampaignData.levels[id]);
-        if (built) return built;
-    }
-    return generateLevel(fallbackConfig);
-}
-
-function createCampaignLevel(stageIndex) {
-    const world = Math.floor(stageIndex / 4) + 1;
-    const chapterLevel = (stageIndex % 4) + 1;
-    const isBoss = chapterLevel === 4;
-    const level = generateLevel({
-        width: isBoss ? 1200 : 2400 + world * 160 + chapterLevel * 90,
-        type: isBoss ? 'boss' : 'normal',
-        bg: 'world' + world,
-        groundY: 490
-    });
-    level.chapter = world;
-    level.chapterLevel = chapterLevel;
-    level.isFinalBoss = world === 8 && isBoss;
-    return level;
-}
-
-// ================================================================
-//  LEVEL GENERATOR
-// ================================================================
-function generateLevel(config) {
+function generateLevel(config, random) {
     const level = {
         platforms: [],
+        spikes: [],
         enemies: [],
         projectiles: [],
         fish: [],
@@ -2909,7 +2735,7 @@ function generateLevel(config) {
         level.hearts.push(new HeartItem(220, gy - 140, 1, true));
         level.hearts.push(new HeartItem(680, gy - 160, 1, true));
         level.hearts.push(new HeartItem(430, gy - 220, 2, true)); // big heart
-        level.boss = new Boss(level.w - 250, gy - 100);
+        level.boss = new Boss(level.w - 250, gy - (config.final ? 120 : 90), config.world, config.final);
         return level;
     }
 
@@ -2928,50 +2754,55 @@ function generateLevel(config) {
         const baseX = i * segmentW + 40;
 
         // Low platform (easy hop from ground: 70–95px)
-        const lowH = 70 + Math.floor(Math.random() * 30);
-        const lowW = 100 + Math.floor(Math.random() * 80);
+        const lowH = 70 + Math.floor(random() * 30);
+        const lowW = 100 + Math.floor(random() * 80);
         const low = addPad(baseX, lowH, lowW);
 
         // Mid platform stepped from the low one (~70–90 above low)
-        if (Math.random() > 0.25) {
-            const midH = lowH + 65 + Math.floor(Math.random() * 25);
-            const midX = baseX + 80 + Math.random() * 60;
-            const mid = addPad(midX, Math.min(midH, 200), 90 + Math.random() * 50);
-            if (Math.random() > 0.4) {
+        if (random() > 0.25) {
+            const midH = lowH + 65 + Math.floor(random() * 25);
+            const midX = baseX + 80 + random() * 60;
+            const mid = addPad(midX, Math.min(midH, 200), 90 + random() * 50);
+            if (random() > 0.4) {
                 level.fish.push(new FishItem(mid.x + mid.w / 2 - 12, mid.y - 36));
             }
             // Enemy on mid pad
-            if (Math.random() > 0.45) {
+            if (random() > 0.45) {
                 level.enemies.push(new Enemy(mid.x + mid.w / 2 - 14, mid.y - 30));
             }
         }
 
         // Enemy / fish on low pad
-        if (Math.random() > 0.4) {
+        if (random() > 0.4) {
             level.enemies.push(new Enemy(low.x + low.w / 2 - 14, low.y - 30));
         }
-        if (Math.random() > 0.45) {
+        if (random() > 0.45) {
             level.fish.push(new FishItem(low.x + low.w / 2 - 12, low.y - 36));
         }
         // Heal hearts on platforms (~35%)
-        if (Math.random() > 0.65) {
-            const big = Math.random() > 0.8;
+        if (random() > 0.65) {
+            const big = random() > 0.8;
             level.hearts.push(new HeartItem(
-                low.x + 16 + Math.random() * Math.max(8, low.w - 40),
+                low.x + 16 + random() * Math.max(8, low.w - 40),
                 low.y - 32,
                 big ? 2 : 1,
                 true
             ));
         }
 
+        // Second stages introduce short spike beds, third stages use wider ones.
+        if (config.part === 3 || (config.part === 2 && i % 2 === 1)) {
+            level.spikes.push({ x: baseX + 288, y: gy - 18, w: config.part === 3 ? 80 : 48, h: 18 });
+        }
+
         // Occasional ground-level enemy between segments
-        if (Math.random() > 0.55) {
+        if (random() > 0.55) {
             level.enemies.push(new Enemy(baseX + lowW + 60, gy - 30));
         }
     }
 
     // Safe fish near start
-    level.fish.push(new FishItem(150, gy - 60));
+    level.fish.push(new FishItem(150, gy - 32));
     // Extra hearts along the route
     level.hearts.push(new HeartItem(level.w * 0.35, gy - 70, 1, true));
     level.hearts.push(new HeartItem(level.w * 0.65, gy - 70, 2, true));
@@ -2982,10 +2813,10 @@ function generateLevel(config) {
 // ================================================================
 //  HUD DRAWING
 // ================================================================
-function drawHUD(player, level, levelNum) {
+function drawHUD(player, level) {
     // Dark top bar
     ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
-    ctx.fillRect(0, 0, W, 50);
+    ctx.fillRect(0, 0, W, 55);
 
     // Hearts
     for (let i = 0; i < player.maxHp; i++) {
@@ -3020,27 +2851,36 @@ function drawHUD(player, level, levelNum) {
     ctx.fillStyle = '#fff';
     ctx.font = 'bold 16px "Press Start 2P", monospace';
     ctx.textAlign = 'left';
-    ctx.fillText(`x${player.fish}`, 210, 26);
+    ctx.fillText(`x${player.fish}`, 210, 26, 86);
+    if (level.fish.length) {
+        const found = level.fish.filter(item => item.dead).length;
+        ctx.font = 'bold 12px "Noto Sans TC", sans-serif';
+        ctx.fillStyle = found === level.fish.length ? '#ffe066' : '#b7e8ff';
+        ctx.fillText(level.perfectCatch ? '全收集 +500' : `本關 ${found} / ${level.fish.length}`, 209, 45);
+    }
 
-    // Score
+    // Leave room at the right for pause, mute and auto-play.
     ctx.textAlign = 'right';
     ctx.fillStyle = '#ffe066';
-    ctx.fillText(`${player.score}`, W - 20, 22);
-    ctx.font = '10px "Press Start 2P", monospace';
-    ctx.fillStyle = '#aaa';
-    ctx.fillText('SCORE', W - 20, 38);
-    ctx.textAlign = 'left';
+    ctx.font = '14px "Press Start 2P", monospace';
+    ctx.fillText(String(player.score), 717, 26);
+    ctx.font = '9px "Press Start 2P", monospace';
+    ctx.fillStyle = '#c1daef';
+    ctx.fillText('SCORE', 717, 43);
 
-    // Level indicator
-    ctx.fillStyle = '#888';
-    ctx.font = '10px "Press Start 2P", monospace';
     ctx.textAlign = 'center';
-    const chapter = Math.floor((levelNum - 1) / 4) + 1;
-    const chapterLevel = ((levelNum - 1) % 4) + 1;
-    const levelLabel = chapterLevel === 4
-        ? `WORLD ${chapter}-${chapterLevel}  BOSS`
-        : `WORLD ${chapter}-${chapterLevel}`;
-    ctx.fillText(levelLabel, W / 2, 18);
+    ctx.fillStyle = '#fff3cb';
+    ctx.font = '900 18px "Noto Sans TC", sans-serif';
+    ctx.fillText(level.label, 445, 24, 280);
+    if (!level.boss) {
+        const progress = Math.min(1, player.x / (level.w - 100));
+        ctx.fillStyle = '#2b4664';
+        ctx.fillRect(340, 35, 210, 6);
+        ctx.fillStyle = '#7ee3da';
+        ctx.fillRect(340, 35, 210 * progress, 6);
+        ctx.fillStyle = '#ffdb75';
+        ctx.fillRect(337 + 210 * progress, 33, 6, 10);
+    }
     ctx.textAlign = 'left';
 
     // Special skill cooldown / ready indicator
@@ -3083,9 +2923,9 @@ function drawHUD(player, level, levelNum) {
 
     // Ultimate charge bar (bottom center)
     {
-        const uw = 280, uh = 14;
+        const uw = 256, uh = 12;
         const ux = W / 2 - uw / 2;
-        const uy = H - 28;
+        const uy = H - 19;
         const upct = Math.max(0, Math.min(1, player.ultCharge / player.ultMax));
         const ready = upct >= 1;
 
@@ -3111,11 +2951,11 @@ function drawHUD(player, level, levelNum) {
         ctx.lineWidth = 1;
         ctx.strokeRect(ux, uy, uw, uh);
 
-        ctx.font = 'bold 11px "Noto Sans TC", sans-serif';
+        ctx.font = 'bold 13px "Noto Sans TC", sans-serif';
         ctx.textAlign = 'center';
         ctx.fillStyle = ready ? '#ffe066' : '#ccc';
         ctx.fillText(
-            ready ? '大絕 READY — 按 V ！魚影・復仇風暴' : `大絕蓄力 ${Math.floor(upct * 100)}%  (V)`,
+            ready ? '魚影・復仇風暴　大絕就緒' : `大絕蓄力 ${Math.floor(upct * 100)}% ${TouchUI.isActive() ? '' : '(V)'}`,
             W / 2, uy - 6
         );
         ctx.textAlign = 'left';
@@ -3150,9 +2990,9 @@ function drawHUD(player, level, levelNum) {
 
     // Boss HP bar
     if (level.boss && !level.boss.dead && level.boss.introTimer === 0) {
-        const bw = 350, bh = 16;
-        const bx = W / 2 - bw / 2;
-        const by = H - 40;
+        const bw = 268, bh = 18;
+        const bx = 445 - bw / 2;
+        const by = 30;
         // Background
         ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
         ctx.fillRect(bx - 2, by - 2, bw + 4, bh + 4);
@@ -3174,7 +3014,7 @@ function drawHUD(player, level, levelNum) {
         ctx.fillStyle = '#fff';
         ctx.font = 'bold 11px "Noto Sans TC", sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(`魚怪大盜  HP: ${level.boss.hp} / ${level.boss.maxHp}`, W / 2, by + 12);
+        ctx.fillText(`${level.boss.name}   ${level.boss.hp} / ${level.boss.maxHp}`, 445, by + 13);
         ctx.textAlign = 'left';
     }
 }
@@ -3182,51 +3022,70 @@ function drawHUD(player, level, levelNum) {
 // ================================================================
 //  PLATFORM DRAWING
 // ================================================================
+// Highlight, ledge, stone, shadow. A bright lip marks the actual collision surface.
+const Terrain = {
+    world1: ['#cef699', '#6fbd75', '#31534c', '#142637'],
+    world2: ['#ffe8ad', '#cf905a', '#875548', '#372939'],
+    world3: ['#ffc977', '#df7345', '#984139', '#4d2030'],
+    world4: ['#abf9ff', '#5f9fea', '#444986', '#1f234a'],
+    world5: ['#e8f4a2', '#88bb55', '#486242', '#162e33'],
+    world6: ['#fffce4', '#bdcfd1', '#597e8d', '#273b50'],
+    world7: ['#defdff', '#84e5ff', '#4186c1', '#1c3064'],
+    world8: ['#ffcf7a', '#f56a41', '#6b3847', '#241c34']
+};
+
 function drawPlatform(p, levelType) {
-    // Main body
-    if (levelType === 'forest') {
-        ctx.fillStyle = '#3a2415';
-        ctx.fillRect(p.x, p.y, p.w, p.h);
-        // Grass top
-        ctx.fillStyle = '#4a8c2a';
-        ctx.fillRect(p.x, p.y, p.w, 6);
-        ctx.fillStyle = '#5ca83a';
-        ctx.fillRect(p.x, p.y, p.w, 3);
-        // Grass tufts
-        for (let gx = p.x; gx < p.x + p.w; gx += 12) {
-            ctx.fillStyle = '#6cc04a';
-            ctx.fillRect(gx, p.y - 2, 4, 4);
-        }
-    } else if (levelType === 'castle') {
-        ctx.fillStyle = '#4a4a5a';
-        ctx.fillRect(p.x, p.y, p.w, p.h);
-        // Stone top
-        ctx.fillStyle = '#666';
-        ctx.fillRect(p.x, p.y, p.w, 4);
-        // Brick lines
-        ctx.strokeStyle = '#555';
-        ctx.lineWidth = 1;
-        for (let bx = p.x; bx < p.x + p.w; bx += 20) {
-            ctx.strokeRect(bx, p.y, 20, p.h);
-        }
-    } else {
-        // Boss arena - deep sea
-        ctx.fillStyle = '#1a2a4a';
-        ctx.fillRect(p.x, p.y, p.w, p.h);
-        ctx.fillStyle = '#2a3a5a';
-        ctx.fillRect(p.x, p.y, p.w, 4);
+    if (p.x > Camera.x + W + 20 || p.x + p.w < Camera.x - 20) return;
+    const [light, lip, face, base] = Terrain[levelType] ||
+        (levelType === 'forest' ? Terrain.world1 : Terrain.world6);
+    const x = Math.round(p.x), y = Math.round(p.y), width = Math.round(p.w);
+    ctx.fillStyle = base;
+    ctx.fillRect(x, y, width, p.h);
+    ctx.fillStyle = face;
+    const start = Math.max(0, Math.floor((Camera.x - x - 20) / 26) * 26);
+    for (let i = start; i < width && x + i < Camera.x + W + 20; i += 26) {
+        const tile = Math.min(26, width - i);
+        ctx.fillRect(x + i + 1, y + 5, tile - 2, 8);
+        ctx.fillRect(x + i + 4, y + 13, Math.max(0, tile - 8), 2);
+    }
+    ctx.fillStyle = lip;
+    ctx.fillRect(x, y, width, 6);
+    ctx.fillStyle = light;
+    ctx.fillRect(x, y, width, 2);
+    for (let i = start; i < width - 10 && x + i < Camera.x + W + 20; i += 26) {
+        ctx.fillRect(x + i + 3, y + 2, 6, 2);
+    }
+}
+
+function drawSpikes(trap) {
+    const bottom = trap.y + trap.h;
+    for (let x = trap.x; x < trap.x + trap.w; x += 16) {
+        ctx.beginPath();
+        ctx.moveTo(x, bottom);
+        ctx.lineTo(x + 8, trap.y);
+        ctx.lineTo(x + 16, bottom);
+        ctx.closePath();
+        ctx.fillStyle = '#d53642';
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#ffdb9f';
+        ctx.stroke();
     }
 }
 
 // ================================================================
 //  BACKGROUND DRAWING
 // ================================================================
-function drawBackground(bgKey, scrollX) {
+function drawBackground(bgKey, scrollX, levelWidth = W) {
     const bg = Assets.get(bgKey);
     if (bg && bg.width) {
-        const px = (scrollX * 0.3) % W;
-        safeDrawImage(ctx, bg, -px, 0, W, H);
-        safeDrawImage(ctx, bg, -px + W, 0, W, H);
+        // Pan within one painting so its left and right edges never meet.
+        const scale = levelWidth > W ? 1.16 : 1;
+        const progress = Math.max(0, Math.min(1, scrollX / Math.max(1, levelWidth - W)));
+        const left = Math.round((W - W * scale) * progress);
+        // The legacy castle painting contains a decorative HUD along its top edge.
+        const top = bgKey === 'castle' ? Math.round(bg.height * 0.16) : 0;
+        safeDrawImage(ctx, bg, 0, top, bg.width, bg.height - top, left, 0, Math.ceil(W * scale), Math.ceil(H * scale));
     } else {
         // Fallback gradient
         const grd = ctx.createLinearGradient(0, 0, 0, H);
@@ -3325,7 +3184,9 @@ const Game = {
     state: 'LOADING',
     player: null,
     level: null,
-    levelNum: 0,
+    mode: 'adventure',
+    paused: false,
+    checkpoint: null,
     stageIndex: 0,
 
     // Title
@@ -3341,199 +3202,181 @@ const Game = {
         '於是開始了一連串復仇之旅...',
         '目標只有一個：奪回屬於喵布布的一切！'
     ],
-    prologueWaitTimer: 0,
 
     // Victory / Game Over
     resultTimer: 0,
 
     // ── Init ──
     init() {
+        Adventure.load();
+        Menu.init();
         const loadingBar = document.getElementById('loading-bar');
         const loadingText = document.getElementById('loading-text');
         const loadingScreen = document.getElementById('loading-screen');
 
-        // 並行：素材 + 戰役/關卡 JSON（Avalonia 編輯器）
-        const dataReady = CampaignData.load();
+        const retry = document.getElementById('btn-reload');
+        retry.onclick = () => window.location.reload();
+        const assets = Assets.load(progress => {
+            const percent = Math.floor(progress * 100);
+            loadingBar.style.width = percent + '%';
+            if (retry.hidden) loadingText.textContent = '載入中… ' + percent + '%';
+        });
 
-        Assets.load(
-            progress => {
-                const pct = Math.floor(progress * 100);
-                if (loadingBar) loadingBar.style.width = pct + '%';
-                if (loadingText) loadingText.textContent = `Loading Assets... ${pct}%`;
-            },
-            () => {
-                dataReady.then(() => {
-                    // 套用序章對白（若有編輯器資料）
-                    const texts = CampaignData.getPrologueTexts();
-                    if (texts && texts.length) this.prologueTexts = texts;
-
-                    setTimeout(() => {
-                        if (loadingScreen) loadingScreen.classList.remove('active');
-                        this.changeState('TITLE');
-                    }, 400);
-                }).catch(() => {
-                    setTimeout(() => {
-                        if (loadingScreen) loadingScreen.classList.remove('active');
-                        this.changeState('TITLE');
-                    }, 400);
-                });
-            }
-        );
+        Promise.all([assets, CampaignData.load()]).then(() => {
+            const texts = CampaignData.getPrologueTexts();
+            if (texts) this.prologueTexts = texts;
+            loadingScreen.classList.remove('active');
+            this.changeState('TITLE');
+        }).catch(error => {
+            console.error('Loading game assets failed', error);
+            loadingText.textContent = '角色圖載入失敗，請檢查網路後重試。';
+            retry.hidden = false;
+        });
 
         Compat.raf(this.loop.bind(this));
     },
 
-    // ── State Changes ──
+    startRun(mode, save = null, loop = false) {
+        Transition.start(() => {
+            this.mode = mode;
+            this.checkpoint = save;
+            this.stageIndex = save ? save.index : 0;
+            if (!loop) AutoPlay.loopCount = 0;
+            AutoPlay.setEnabled(mode === 'auto', false);
+            this.changeState(save || mode === 'auto' ? 'LEVEL' : 'PROLOGUE');
+        });
+    },
+
+    retry() {
+        if (!this.checkpoint || Transition.active) return;
+        this.checkpoint = { ...this.checkpoint, hp: this.player.maxHp };
+        AutoPlay.setEnabled(false, false);
+        this.paused = false;
+        Menu.refresh();
+        Transition.start(() => this.changeState('LEVEL'));
+    },
+
+    toTitle() {
+        this.paused = false;
+        Menu.refresh();
+        Transition.start(() => this.changeState('TITLE'));
+    },
+
+    pause() {
+        if (this.paused || this.state !== 'LEVEL' || this.player.dead || Transition.active) return;
+        this.paused = true;
+        Input.releaseAll();
+        SFX.stopBGM();
+        Menu.refresh();
+    },
+
+    resume() {
+        if (!this.paused) return;
+        this.paused = false;
+        Input.releaseAll();
+        if (this.level.boss) SFX.playBossBGM();
+        else SFX.playBGM();
+        Menu.refresh();
+    },
+
+    enterLevel() {
+        const level = Adventure.createLevel(this.stageIndex, this.mode === 'classic');
+        const spawn = level.playerSpawn || { x: 80, y: 400 };
+        const player = new Player(spawn.x, spawn.y);
+        // Only carry progression. Velocity, attacks, invulnerability and death belong to the old stage.
+        if (this.checkpoint) {
+            const { hp, score, fish, ultCharge } = this.checkpoint;
+            Object.assign(player, { hp, score, fish, ultCharge });
+        }
+        this.level = level;
+        this.player = player;
+        player.grantIFrames(I_FRAMES_SPAWN);
+        this.checkpoint = {
+            index: this.stageIndex, hp: player.hp, score: player.score,
+            fish: player.fish, ultCharge: player.ultCharge
+        };
+        if (this.mode === 'adventure') Adventure.save(this.checkpoint);
+        Camera.x = Math.max(0, Math.min(spawn.x - W / 2, level.w - W));
+        Camera.shakeTime = 0;
+        AutoPlay.setEnabled(AutoPlay.enabled, false);
+        if (level.boss) SFX.playBossBGM();
+        else SFX.playBGM();
+    },
+
+    finishLevel() {
+        const last = this.mode === 'classic' ? CampaignData.stages.length - 1 : Adventure.finalIndex;
+        if (this.level.boss) this.player.score += this.level.boss.final ? 2000 : 500;
+        if (this.stageIndex === last) {
+            Transition.start(() => this.changeState('VICTORY'));
+            return;
+        }
+        SFX.levelUp();
+        Transition.start(() => {
+            const { score, fish, hp, maxHp, ultCharge } = this.player;
+            this.checkpoint = { score, fish, hp: this.level.boss ? maxHp : hp, ultCharge };
+            this.stageIndex++;
+            this.changeState('LEVEL');
+        });
+    },
+
     changeState(newState) {
         this.state = newState;
-
+        this.paused = false;
+        Input.releaseAll();
+        SFX.stopBGM();
+        Particles.list.length = 0;
         switch (newState) {
             case 'TITLE':
                 this.titleTimer = 0;
-                SFX.stopBGM();
+                this.player = this.level = this.checkpoint = null;
+                AutoPlay.setEnabled(false, false);
                 break;
-
             case 'PROLOGUE':
                 this.prologueStep = 0;
                 this.prologueCharIdx = 0;
-                this.prologueWaitTimer = 0;
-                SFX.stopBGM();
                 break;
-
-            case 'LEVEL': {
-                this.level = createCampaignLevel(this.stageIndex);
-                const spawn = this.level.playerSpawn || { x: 80, y: 400 };
-                if (this.player) {
-                    this.player.x = spawn.x;
-                    this.player.y = spawn.y;
-                } else {
-                    this.player = new Player(spawn.x, spawn.y);
-                }
-                this.player.grantIFrames(I_FRAMES_SPAWN);
-                this.levelNum = this.stageIndex + 1;
-                if (this.level.boss) {
-                    SFX.stopBGM();
-                    setTimeout(() => SFX.playBossBGM(), 400);
-                } else {
-                    SFX.playBGM();
-                }
+            case 'LEVEL':
+                this.enterLevel();
                 break;
-            }
-
-            case 'LEVEL1': {
-                this.level = loadLevelForState('LEVEL1', {
-                    width: 2800, type: 'normal', bg: 'forest', groundY: 490
-                });
-                const spawn1 = (this.level && this.level.playerSpawn) || { x: 80, y: 400 };
-                this.player = new Player(spawn1.x, spawn1.y);
-                this.player.grantIFrames(I_FRAMES_SPAWN); // 進關無敵保護
-                this.levelNum = 1;
-                SFX.playBGM();
-                break;
-            }
-
-            case 'LEVEL2': {
-                this.level = loadLevelForState('LEVEL2', {
-                    width: 3500, type: 'normal', bg: 'castle', groundY: 490
-                });
-                const spawn2 = (this.level && this.level.playerSpawn) || { x: 80, y: 400 };
-                if (this.player) {
-                    this.player.x = spawn2.x;
-                    this.player.y = spawn2.y;
-                    this.player.grantIFrames(I_FRAMES_SPAWN);
-                }
-                this.levelNum = 2;
-                break;
-            }
-
-            case 'BOSS': {
-                this.level = loadLevelForState('BOSS', {
-                    width: 960, type: 'boss', bg: 'boss', groundY: 490
-                });
-                const spawn3 = (this.level && this.level.playerSpawn) || { x: 80, y: 400 };
-                if (this.player) {
-                    this.player.x = spawn3.x;
-                    this.player.y = spawn3.y;
-                    this.player.grantIFrames(I_FRAMES_SPAWN);
-                }
-                this.levelNum = 3;
-                SFX.stopBGM();
-                setTimeout(() => SFX.playBossBGM(), 2000);
-                break;
-            }
-
             case 'VICTORY':
+                if (this.mode === 'adventure') Adventure.save(null);
                 this.resultTimer = 0;
-                SFX.stopBGM();
-                setTimeout(() => SFX.victory(), 500);
-                for (let i = 0; i < 80; i++) {
-                    setTimeout(() => {
-                        Particles.emit(Math.random() * W, Math.random() * H, 2, '#fff', 'confetti');
-                    }, i * 30);
-                }
+                SFX.victory();
                 break;
-
             case 'GAMEOVER':
                 this.resultTimer = 0;
-                SFX.stopBGM();
                 break;
         }
+        Menu.refresh();
     },
 
-    // ── Update ──
     update() {
+        if (this.paused) return;
         Particles.update();
         Transition.update();
-
         if (Transition.active) return;
-
         switch (this.state) {
-            case 'LOADING':
-                // Handled by HTML overlay
-                break;
-
             case 'TITLE':
                 this.titleTimer++;
-                // H / P：直接進關並開掛機（跳過序章）
-                if (Input.wantAutoToggle()) {
-                    AutoPlay.setEnabled(true, true);
-                    AutoPlay.loopCount = 0;
-                    this.stageIndex = 0;
-                    Transition.start(() => this.changeState('LEVEL'));
-                } else if (Input.wantStart()) {
-                    AutoPlay.setEnabled(false, false);
-                    Transition.start(() => this.changeState('PROLOGUE'));
-                }
+                if (Input.wantAutoToggle() && !Menu.confirming) this.startRun('auto');
+                else if (Input.wantStart()) Menu.primary();
                 break;
-
             case 'PROLOGUE':
                 this.updatePrologue();
                 break;
-
             case 'LEVEL':
-            case 'LEVEL1':
-            case 'LEVEL2':
-            case 'BOSS':
                 this.updateGameplay();
                 break;
-
             case 'VICTORY':
             case 'GAMEOVER':
                 this.resultTimer++;
-                // 掛機模式：通關／死亡後自動循環再開
-                if (AutoPlay.enabled && this.resultTimer > 100) {
+                if (this.state === 'VICTORY' && this.resultTimer < 180) {
+                    Particles.emit(Math.random() * W, Math.random() * H, 2, '#fff', 'confetti');
+                }
+                if (Input.wantStart()) Menu.primary();
+                else if (Input.wantAutoToggle() || (AutoPlay.enabled && this.resultTimer > 150)) {
                     if (this.state === 'VICTORY') AutoPlay.loopCount++;
-                    this.stageIndex = 0;
-                    Transition.start(() => this.changeState('LEVEL'));
-                } else if (this.resultTimer > 60 && Input.wantStart()) {
-                    AutoPlay.setEnabled(false, false);
-                    Transition.start(() => this.changeState('TITLE'));
-                } else if (this.resultTimer > 60 && Input.wantAutoToggle()) {
-                    // 結算畫面也可直接掛機再戰
-                    AutoPlay.setEnabled(true, true);
-                    if (this.state === 'VICTORY') AutoPlay.loopCount++;
-                    this.stageIndex = 0;
-                    Transition.start(() => this.changeState('LEVEL'));
+                    this.startRun('auto', null, true);
                 }
                 break;
         }
@@ -3564,9 +3407,16 @@ const Game = {
         if (Input.wantAutoToggle()) AutoPlay.toggle();
 
         // 自動掛機決策 → 注入虛擬輸入
-        AutoPlay.think(this.player, this.level, this.state);
+        AutoPlay.think(this.player, this.level);
 
+        if (this.level.boss && this.level.boss.introTimer > 0) {
+            this.level.boss.update(this.level, this.player);
+            return;
+        }
         this.player.update(this.level);
+        for (const trap of this.level.spikes) {
+            if (aabb(this.player, trap)) this.player.takeDamage(1);
+        }
 
         // Enemies
         for (const e of this.level.enemies) {
@@ -3592,9 +3442,13 @@ const Game = {
         }
         this.level.projectiles = this.level.projectiles.filter(p => !p.dead);
 
-        // Fish
-        for (const f of this.level.fish) {
-            f.update(this.player);
+        // Award a single perfect catch bonus even if the last two fish overlap.
+        for (const f of this.level.fish) f.update(this.player);
+        if (this.level.fish.length && !this.level.perfectCatch && this.level.fish.every(f => f.dead)) {
+            this.level.perfectCatch = true;
+            this.player.score += 500;
+            this.player.addUlt(25);
+            SFX.levelUp();
         }
 
         // Hearts (heal pickups)
@@ -3604,34 +3458,18 @@ const Game = {
         }
         this.level.hearts = this.level.hearts.filter(h => !h.dead);
 
-        // Boss
-        if (this.level.isFinalBoss) {
-            drawBackground('world8', Camera.x);
-        } else if (this.level.boss) {
-            this.level.boss.update(this.level, this.player);
-        }
-
-        // Camera
+        const boss = this.level.boss;
+        if (boss) boss.update(this.level, this.player);
         Camera.update(this.player, this.level.w);
 
-        // Win conditions
-        if (this.state === 'LEVEL' && !this.level.boss && this.player.x > this.level.w - 100) {
-            SFX.levelUp();
-            this.stageIndex++;
-            Transition.start(() => this.changeState('LEVEL'));
+        if (this.player.dead) {
+            if (this.player.y > 700) Transition.start(() => this.changeState('GAMEOVER'));
+            return;
         }
-        if (this.level.boss && this.level.boss.dead && this.level.boss.deathTimer > 120) {
-            if (this.state === 'LEVEL' && this.stageIndex < 31) {
-                this.stageIndex++;
-                Transition.start(() => this.changeState('LEVEL'));
-            } else {
-                Transition.start(() => this.changeState('VICTORY'));
-            }
-        }
-
-        // Lose condition
-        if (this.player.dead && this.player.y > 700) {
-            Transition.start(() => this.changeState('GAMEOVER'));
+        if (boss && boss.dead) {
+            if (boss.deathTimer > 120) this.finishLevel();
+        } else if (!boss && this.player.x > this.level.w - 100) {
+            this.finishLevel();
         }
     },
 
@@ -3654,18 +3492,12 @@ const Game = {
                 break;
 
             case 'LEVEL':
-            case 'LEVEL1':
-            case 'LEVEL2':
-            case 'BOSS':
                 this.drawGameplay();
                 break;
-
             case 'VICTORY':
-                this.drawVictory();
-                break;
-
             case 'GAMEOVER':
-                this.drawGameOver();
+                drawBackground(this.level.bg === 'boss' ? 'world8' : this.level.bg, Camera.x, this.level.w);
+                Particles.draw(ctx);
                 break;
         }
 
@@ -3673,82 +3505,36 @@ const Game = {
     },
 
     drawTitle() {
-        // Background with castle
-        const bg = Assets.get('castle');
-        if (bg && bg.width) {
-            safeDrawImage(ctx, bg, 0, 0, W, H);
-        }
-        // Dark overlay
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.65)';
+        drawBackground('world1', 0);
+        const shade = ctx.createLinearGradient(0, 0, W, 0);
+        shade.addColorStop(0, 'rgba(2, 10, 31, .92)');
+        shade.addColorStop(0.43, 'rgba(4, 16, 42, .65)');
+        shade.addColorStop(0.78, 'rgba(4, 16, 42, .02)');
+        ctx.fillStyle = shade;
         ctx.fillRect(0, 0, W, H);
 
-        // Vignette
-        const vg = ctx.createRadialGradient(W / 2, H / 2, W * 0.3, W / 2, H / 2, W * 0.7);
-        vg.addColorStop(0, 'rgba(0,0,0,0)');
-        vg.addColorStop(1, 'rgba(0,0,0,0.5)');
-        ctx.fillStyle = vg;
-        ctx.fillRect(0, 0, W, H);
-
-        // Title text
-        ctx.textAlign = 'center';
-
-        // Shadow
-        ctx.fillStyle = '#000';
-        ctx.font = 'bold 72px "Noto Sans TC", sans-serif';
-        ctx.fillText('喵布布的復仇', W / 2 + 4, 194);
-
-        // Main title with gradient
-        ctx.fillStyle = '#ffcc00';
-        ctx.shadowColor = '#ff6600';
-        ctx.shadowBlur = 30;
-        ctx.fillText('喵布布的復仇', W / 2, 190);
-        ctx.shadowBlur = 0;
-
-        // Subtitle
-        ctx.font = '18px "Press Start 2P", cursive';
-        ctx.fillStyle = '#ddd';
-        ctx.fillText("MeowBuBu's Revenge", W / 2, 240);
-
-        // Cat emoji bobbing
-        const catY = 290 + Math.sin(this.titleTimer * 0.08) * 8;
-        ctx.font = '50px sans-serif';
-        ctx.fillText('🐱', W / 2, catY);
-
-        // "Press Start" blinking
-        if (Math.floor(this.titleTimer / 30) % 2 === 0) {
-            ctx.font = '14px "Press Start 2P", cursive';
-            ctx.fillStyle = '#fff';
-            const startHint = TouchUI.isActive()
-                ? '點螢幕開始'
-                : 'PRESS ENTER OR TAP TO START';
-            ctx.fillText(startHint, W / 2, 400);
+        const t = this.titleTimer / 60;
+        for (let i = 0; i < 40; i++) {
+            const x = (i * 113 + Math.sin(i + t) * 15) % W;
+            const y = H - (i * 83 + t * 16) % H;
+            const r = 1 + (i % 3);
+            ctx.fillStyle = 'rgba(255, 235, 152,' + (0.55 + Math.sin(i + t * 2) * 0.4) + ')';
+            ctx.fillRect(x, y, r, r);
         }
-
-        // Auto-play option
-        ctx.font = '13px "Noto Sans TC", sans-serif';
-        ctx.fillStyle = Math.floor(this.titleTimer / 40) % 2 === 0 ? '#8f8' : '#5a5';
-        ctx.fillText(
-            TouchUI.isActive() ? '點右上「掛機」可自動遊玩' : '按 H 或 P 啟動自動掛機模式',
-            W / 2, 435
-        );
-
-        // Instructions
-        ctx.font = '11px "Noto Sans TC", sans-serif';
-        ctx.fillStyle = '#888';
-        if (TouchUI.isActive()) {
-            ctx.fillText('左：方向 ｜ 右：跳／攻／技能／大絕 ｜ 建議橫持手機', W / 2, 470);
-            ctx.fillText('長按「跳」可跳更高  ·  方向＋技能可八向射擊', W / 2, 490);
-        } else {
-            ctx.fillText('X 技能可配合 ↑↓←→ 八向射擊 ｜ Z 攻擊 ｜ V 大絕 ｜ 空白跳躍', W / 2, 470);
-            ctx.fillText('遊戲中按 H / P 可開關掛機  ·  Hold ↑↓←→ + X 瞄準技能', W / 2, 490);
-        }
-
-        ctx.textAlign = 'left';
+        ctx.save();
+        ctx.fillStyle = 'rgba(2, 12, 32, .55)';
+        ctx.beginPath();
+        ctx.ellipse(694, 434, 102, 15, 0, 0, Math.PI * 2);
+        ctx.fill();
+        Cast.draw(ctx, 'bubu', 0, 694, 433, 235 + Math.sin(t * 3) * 2, -1);
+        ctx.restore();
     },
 
     drawPrologue() {
         // Draw prologue comic image
-        const prolog = Assets.get('prologue');
+        const id = CampaignData.campaign && CampaignData.campaign.prologue;
+        const scene = CampaignData.scenes[id || 'prologue'];
+        const prolog = (scene && Assets.get(scene.bg)) || Assets.get('prologue');
         if (prolog && prolog.width) {
             // Pan based on step
             const panY = -50 + this.prologueStep * 15;
@@ -3779,7 +3565,7 @@ const Game = {
         const displayText = currentText.substring(0, Math.floor(this.prologueCharIdx));
         ctx.fillStyle = '#fff';
         ctx.font = '22px "Noto Sans TC", sans-serif';
-        ctx.fillText(displayText, 40, barY + 65);
+        ctx.fillText(displayText, 40, barY + 65, W - 85);
 
         // Continue indicator
         if (currentText.length > 0 && this.prologueCharIdx >= currentText.length) {
@@ -3800,20 +3586,26 @@ const Game = {
 
     drawGameplay() {
         // Background
-        if (this.level.boss) {
+        if (this.level.bg === 'boss') {
             drawBossBackground();
         } else {
             const bgKey = this.level.bg || 'world1';
-            drawBackground(bgKey, Camera.x);
+            drawBackground(bgKey, Camera.x, this.level.w);
         }
 
+        if (this.level.boss) {
+            ctx.fillStyle = this.level.boss.final ? 'rgba(39, 0, 27, .4)' : 'rgba(6, 10, 30, .25)';
+            ctx.fillRect(0, 0, W, H);
+        }
         Camera.apply(ctx);
 
         // Platforms
-        const levelType = this.level.boss ? 'boss' : (this.level.bg || 'forest');
+        const levelType = this.level.bg || 'forest';
         for (const p of this.level.platforms) {
             drawPlatform(p, levelType);
         }
+
+        for (const trap of this.level.spikes) drawSpikes(trap);
 
         // Level end marker (for non-boss levels)
         if (!this.level.boss) {
@@ -3840,7 +3632,7 @@ const Game = {
         for (const e of this.level.enemies) { e.draw(ctx); }
 
         // Boss
-        if (this.level.boss) { this.level.boss.draw(ctx); }
+        if (this.level.boss && !this.level.boss.introTimer) this.level.boss.draw(ctx);
 
         // Player
         this.player.draw(ctx);
@@ -3851,121 +3643,30 @@ const Game = {
         // Particles
         Particles.draw(ctx);
 
+        if (this.level.boss && this.level.boss.introTimer) this.level.boss.draw(ctx);
         Camera.restore(ctx);
 
         // HUD
-        drawHUD(this.player, this.level, this.levelNum);
+        drawHUD(this.player, this.level);
         AutoPlay.drawOverlay(ctx, W, H);
     },
 
-    drawVictory() {
-        ctx.fillStyle = '#000';
-        ctx.fillRect(0, 0, W, H);
-
-        // Confetti particles
-        Particles.draw(ctx);
-
-        // Stars
-        ctx.fillStyle = 'rgba(255,255,255,0.5)';
-        for (let i = 0; i < 30; i++) {
-            ctx.fillRect(
-                (i * 37 + Math.sin(this.resultTimer * 0.03 + i) * 20) % W,
-                (i * 23 + Math.cos(this.resultTimer * 0.02 + i) * 10) % H,
-                2, 2
-            );
-        }
-
-        ctx.textAlign = 'center';
-
-        // Big victory text
-        ctx.fillStyle = '#ffe066';
-        ctx.shadowColor = '#ff8800';
-        ctx.shadowBlur = 20;
-        ctx.font = 'bold 60px "Noto Sans TC", sans-serif';
-        ctx.fillText('復仇成功！', W / 2, 160);
-        ctx.shadowBlur = 0;
-
-        ctx.font = '20px "Press Start 2P", cursive';
-        ctx.fillStyle = '#fff';
-        ctx.fillText("VICTORY!", W / 2, 210);
-
-        // Stats
-        ctx.font = '18px "Noto Sans TC", sans-serif';
-        ctx.fillStyle = '#ccc';
-        ctx.fillText(`分數 SCORE: ${this.player.score}`, W / 2, 290);
-        ctx.fillText(`收集魚數 FISH: ${this.player.fish}`, W / 2, 320);
-
-        // Cat icon
-        ctx.font = '60px sans-serif';
-        ctx.fillText('😸', W / 2, 400);
-
-        if (this.resultTimer > 60 && Math.floor(this.resultTimer / 25) % 2 === 0) {
-            ctx.font = '12px "Press Start 2P", cursive';
-            ctx.fillStyle = '#aaa';
-            if (AutoPlay.enabled) {
-                ctx.fillText('AUTO RESTART...', W / 2, 460);
-            } else if (TouchUI.isActive()) {
-                ctx.fillText('點螢幕回標題  ·  掛機再戰', W / 2, 460);
-            } else {
-                ctx.fillText('ENTER 回標題  ·  H 掛機再戰', W / 2, 460);
-            }
-        }
-
-        ctx.textAlign = 'left';
-    },
-
-    drawGameOver() {
-        // Dark red gradient
-        const grd = ctx.createLinearGradient(0, 0, 0, H);
-        grd.addColorStop(0, '#1a0000');
-        grd.addColorStop(1, '#330000');
-        ctx.fillStyle = grd;
-        ctx.fillRect(0, 0, W, H);
-
-        ctx.textAlign = 'center';
-
-        ctx.fillStyle = '#f44';
-        ctx.shadowColor = '#f00';
-        ctx.shadowBlur = 30;
-        ctx.font = 'bold 55px "Noto Sans TC", sans-serif';
-        ctx.fillText('喵布布倒下了...', W / 2, 200);
-        ctx.shadowBlur = 0;
-
-        ctx.font = '22px "Press Start 2P", cursive';
-        ctx.fillStyle = '#a44';
-        ctx.fillText('GAME OVER', W / 2, 260);
-
-        // Sad cat
-        ctx.font = '60px sans-serif';
-        ctx.fillText('😿', W / 2, 360);
-
-        if (this.resultTimer > 60 && Math.floor(this.resultTimer / 25) % 2 === 0) {
-            ctx.font = '12px "Press Start 2P", cursive';
-            ctx.fillStyle = '#888';
-            if (AutoPlay.enabled) {
-                ctx.fillText('AUTO RESTART...', W / 2, 440);
-            } else if (TouchUI.isActive()) {
-                ctx.fillText('點螢幕回標題  ·  掛機再戰', W / 2, 440);
-            } else {
-                ctx.fillText('ENTER 回標題  ·  H 掛機再戰', W / 2, 440);
-            }
-        }
-
-        ctx.textAlign = 'left';
-    },
-
-    // ── Game Loop ──
+    // Keep movement, cooldowns and input at 60 ticks/s even on 120/144 Hz devices.
     loop(timestamp) {
         try {
-            deltaTime = timestamp - lastTime;
+            const elapsed = lastTime === null ? FRAME_TIME : Math.max(0, timestamp - lastTime);
             lastTime = timestamp;
-
-            // Cap delta to prevent spiral of death
-            if (deltaTime > 50) deltaTime = 50;
-
-            this.update();
-            this.draw();
-            Input.reset();
+            if (!this.paused) {
+                accumulated += Math.min(elapsed, 50);
+                if (accumulated >= FRAME_TIME) {
+                    while (accumulated >= FRAME_TIME) {
+                        accumulated -= FRAME_TIME;
+                        this.update();
+                        Input.reset();
+                    }
+                    this.draw();
+                }
+            }
         } catch (err) {
             // 單幀錯誤不應讓整款遊戲在手機上卡死
             console.error('Game frame error:', err);
