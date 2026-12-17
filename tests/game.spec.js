@@ -1,7 +1,7 @@
 const { test, expect } = require('@playwright/test');
 
 const waitForState = (page, name) => page.waitForFunction(
-    state => Game.state === state && !Transition.active, name
+    state => typeof Game !== 'undefined' && Game.state === state && !Transition.active, name
 );
 
 test.beforeEach(async ({ page }) => {
@@ -166,12 +166,44 @@ test('classic follows the exported stage order without touching the adventure sa
 
 test.describe('touch', () => {
     test.use({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
-    test('controls stay clear of spawn and resume without a stuck input', async ({ page }) => {
+    test.beforeEach(async ({ page }) => {
         await page.tap('#btn-start');
         await waitForState(page, 'PROLOGUE');
         await page.tap('#btn-skip');
         await waitForState(page, 'LEVEL');
         await page.waitForFunction(() => Game.player.grounded);
+    });
+
+    test('rotating a tablet keeps the hero visible and buttons in the safe area', async ({ page }) => {
+        // Simulate a home indicator and a display cutout in landscape.
+        await page.addStyleTag({ content: `
+            body { padding-bottom: 20px }
+            @media (orientation: landscape) { body { padding-inline: 40px } }
+        ` });
+        for (const [width, height] of [[1024, 768], [768, 1024], [1180, 820], [844, 390]]) {
+            await page.setViewportSize({ width, height });
+            // Resize events can arrive after innerWidth changes. Sample one complete layout.
+            await expect.poll(() => page.evaluate(([w, h]) => {
+                if (document.body.clientWidth !== w || document.body.clientHeight !== h) return ['resizing'];
+                const canvas = gameCanvas.getBoundingClientRect();
+                const player = Game.player;
+                const center = canvas.left + (player.x + player.w / 2) * canvas.width / W;
+                const halfWidth = 26 * canvas.width / W;
+                const feet = canvas.top + (player.y + player.h) * canvas.height / H;
+                const inset = w > h ? 40 : 0;
+                const buttons = document.querySelectorAll('#touch-controls [role=button]');
+                return Array.from(buttons).filter(button => {
+                    const box = button.getBoundingClientRect();
+                    const obscuresHero = box.top < feet && box.right > center - halfWidth &&
+                        box.left < center + halfWidth;
+                    return !box.width || obscuresHero || box.left < inset ||
+                        box.right > w - inset || box.bottom > h - 20;
+                }).map(button => button.id);
+            }, [width, height]), { message: `Obstructed controls at ${width}×${height}` }).toEqual([]);
+        }
+    });
+
+    test('controls stay clear of spawn and resume without a stuck input', async ({ page }) => {
         const exposed = await page.evaluate(() => {
             const rect = gameCanvas.getBoundingClientRect();
             return document.elementFromPoint(rect.x + rect.width * 94 / W, rect.y + rect.height * 470 / H) === gameCanvas;
@@ -188,9 +220,10 @@ test.describe('touch', () => {
 });
 
 test('an unavailable hero sheet offers a retry and never starts an invisible run', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
     await page.route('**/cast/bubu.png*', route => route.abort());
     await page.reload();
-    await expect(page.locator('#btn-reload')).toBeVisible();
+    await expect(page.locator('#btn-reload')).toBeInViewport({ ratio: 1 });
     expect(await page.evaluate(() => Game.state)).toBe('LOADING');
     await page.unroute('**/cast/bubu.png*');
     await page.click('#btn-reload');

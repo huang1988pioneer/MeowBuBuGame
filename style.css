@@ -271,6 +271,13 @@ body::before {
     .loading-hint { display: block; }
 }
 
+/* Leave room for the retry button even on a 320 × 180 canvas. */
+@media (max-width: 540px), (max-height: 320px) {
+    .loading-cat-icon, .loading-subtitle, .loading-hint { display: none; }
+    .loading-title { font-size: 22px; }
+    #loading-screen { padding: 8px; }
+}
+
 #dpad {
     position: absolute;
     bottom: 12px;
@@ -594,6 +601,7 @@ body::before {
 
 @media (pointer: coarse) {
     #game-container.in-level {
+        --controls-height: 152px;
         margin-bottom: var(--controls-height);
         overflow: visible;
     }
@@ -603,7 +611,12 @@ body::before {
         width: calc(100% + 2 * var(--gutter));
     }
 }
-@media (pointer: coarse) and (orientation: landscape) and (max-height: 450px) {
+/* Keep both rows below the canvas on tablets, even after rotation. */
+@media (pointer: coarse) and (min-width: 700px) and (max-width: 1024px) {
+    #game-container.in-level { --controls-height: 172px; }
+}
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 600px) {
+    #game-container.in-level { --controls-height: 110px; }
     #dpad .dpad-btn, #action-buttons .action-btn {
         width: 46px;
         height: 46px;
@@ -613,6 +626,10 @@ body::before {
     }
     #dpad, #dpad .dpad-row, #action-buttons { gap: 4px; }
     #dpad { align-items: flex-start; }
+}
+/* On wide phones the upper buttons can use the side gutters. */
+@media (pointer: coarse) and (min-aspect-ratio: 5/3) and (max-height: 600px) {
+    #game-container.in-level { --controls-height: clamp(52px, 14vh, 66px); }
 }
 @media (pointer: coarse) and (max-width: 380px) {
     #dpad .dpad-btn, #action-buttons .action-btn {

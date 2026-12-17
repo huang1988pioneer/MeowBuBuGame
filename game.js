@@ -189,9 +189,16 @@ const Layout = {
         vh = Math.max(160, Math.floor(vh));
 
         const primarilyTouch = Compat.isPrimarilyTouch();
+        const viewportHeight = vh;
+        if (primarilyTouch) {
+            // The body already reserves the notch and home indicator via safe-area padding.
+            const body = getComputedStyle(document.body);
+            vw -= parseFloat(body.paddingLeft) + parseFloat(body.paddingRight);
+            vh -= parseFloat(body.paddingTop) + parseFloat(body.paddingBottom);
+        }
         const touchPlay = primarilyTouch && container.classList.contains('in-level');
-        // Use the letterbox space for controls, leaving the hero's feet visible.
-        const controlsHeight = touchPlay ? (vh > vw ? 152 : Math.min(66, Math.round(vh * 0.14))) : 0;
+        // CSS reserves the control rows in the bottom margin, including during pause.
+        const controlsHeight = touchPlay ? parseFloat(getComputedStyle(container).marginBottom) : 0;
         const maxW = primarilyTouch ? vw : Math.min(vw, 960);
         const maxH = primarilyTouch ? vh - controlsHeight : Math.min(vh, 540);
 
@@ -205,7 +212,6 @@ const Layout = {
         if (w < 320) { w = Math.min(320, vw); h = Math.floor(w * 9 / 16); }
 
         container.style.setProperty('--unit', w / W + 'px');
-        container.style.setProperty('--controls-height', controlsHeight + 'px');
         container.style.setProperty('--gutter', (touchPlay ? Math.min((vw - w) / 2, 116) : 0) + 'px');
         container.style.width = w + 'px';
         container.style.height = h + 'px';
@@ -214,8 +220,8 @@ const Layout = {
 
         // 僅行動裝置鎖 body 高度（桌面 Firefox 鎖死會造成捲動／置中異常）
         if (primarilyTouch) {
-            document.documentElement.style.height = vh + 'px';
-            document.body.style.height = vh + 'px';
+            document.documentElement.style.height = viewportHeight + 'px';
+            document.body.style.height = viewportHeight + 'px';
             document.body.style.overflow = 'hidden';
         } else {
             document.documentElement.style.height = '';
