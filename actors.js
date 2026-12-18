@@ -15,6 +15,17 @@ const Cast = {
         [259, 454], [269, 454], [268, 453], [252, 448], [236, 448], [252, 448]
     ] },
 
+    // World minions: two steps, attack, recoil. Keep the torso over the
+    // hitbox even when the pose extends a tail, beak or kicking foot.
+    tanuki: { size: 256, height: 199, feet: [[137, 235], [136, 234], [128, 224], [124, 234]] },
+    puffer: { size: 256, height: 192, feet: [[133, 229], [127, 229], [132, 230], [115, 216]] },
+    boar: { size: 256, height: 192, feet: [[129, 225], [127, 224], [129, 238], [119, 232]] },
+    spider: { size: 256, height: 169, feet: [[126, 213], [114, 213], [125, 215], [113, 217]] },
+    lantern: { size: 256, height: 205, feet: [[130, 224], [127, 224], [128, 225], [124, 220]] },
+    chick: { size: 256, height: 203, feet: [[129, 223], [126, 222], [127, 237], [121, 218]] },
+    penguin: { size: 256, height: 198, feet: [[136, 235], [134, 234], [129, 208], [130, 221]] },
+    snail: { size: 256, height: 164, feet: [[120, 209], [118, 211], [120, 224], [115, 219]] },
+
     // Measured pivots are relative to the nominal cell. Some attacks extend
     // beyond it, so the sampling cut moves into the transparent gutter.
     mantis: { size: 512, height: 407, feet: [

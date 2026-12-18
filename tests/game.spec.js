@@ -19,7 +19,8 @@ test.afterEach(async ({ page }) => {
 test('every animation cell has transparent padding and its feet match the anchor', async ({ page }) => {
     const frames = await page.evaluate(() => {
         const result = [];
-        for (const key of ['bubu', 'calico', 'captain', 'emperor', ...Guardians.map(spec => spec.sprite)]) {
+        const sprites = [...Guardians, ...Minions].map(spec => spec.sprite);
+        for (const key of ['bubu', 'calico', 'captain', 'emperor', ...sprites]) {
             const { feet } = Cast[key];
             const sheet = Assets.get(key);
             const canvas = document.createElement('canvas');
@@ -43,8 +44,104 @@ test('every animation cell has transparent padding and its feet match the anchor
         }
         return result;
     });
-    expect(frames.length).toBe(73);
+    expect(frames.length).toBe(105);
     expect(frames.filter(f => f.clipped || Math.abs(f.offset) > 1)).toEqual([]);
+});
+
+test('all 24 adventure stages introduce their world minion and classic keeps calicos', async ({ page }) => {
+    const worlds = await page.evaluate(() => {
+        const sprites = [];
+        for (let i = 0; i < Adventure.finalIndex; i++) {
+            if (Adventure.stage(i).boss) continue;
+            const { enemies, minion, groundY } = Adventure.createLevel(i);
+            if (!enemies.every(e => e.minion === minion) ||
+                !enemies.some(e => e.x < W && groundY - e.y - e.h <= minion.vertical)) {
+                throw new Error('Unexpected enemy placement in ' + Adventure.stage(i).number);
+            }
+            sprites.push(minion.sprite);
+        }
+        const classic = Adventure.createLevel(0, true);
+        return { sprites, classic: classic.enemies.length > 0 && classic.enemies.every(e => !e.minion) };
+    });
+    expect(worlds.classic).toBe(true);
+    expect(worlds.sprites).toEqual(['tanuki', 'puffer', 'boar', 'spider', 'lantern', 'chick', 'penguin', 'snail']
+        .flatMap(key => [key, key, key]));
+});
+
+test('each minion warns, hits a stationary player and can be dodged', async ({ page }) => {
+    const fights = await page.evaluate(() => {
+        const fight = (world, dodge) => {
+            Game.stageIndex = world * 4;
+            Game.checkpoint = null;
+            Game.changeState('LEVEL');
+            const { level, player } = Game;
+            const { minion, groundY } = level;
+            // Isolate one encounter on flat ground without pickup healing or spawn protection.
+            const enemy = new Enemy(400, groundY - 28, minion);
+            level.enemies = [enemy];
+            level.platforms = level.platforms.filter(p => !p.oneWay);
+            level.hearts = [];
+            Object.assign(player, { x: 320, y: groundY - player.h, invincibility: 0 });
+            const shots = new Set();
+            let warning = 0, hit = null, effect = null;
+            for (let t = -minion.warn; t < Math.max(45, minion.duration); t++) {
+                if (dodge && t === -14 && enemy.zone) Input.keys.ArrowLeft = true;
+                if (dodge && t === -3 && !enemy.zone) Input.keys.ArrowUp = Input.justPressed.ArrowUp = true;
+                Game.update();
+                Input.reset();
+                if (enemy.state === 'windup') warning++;
+                if (t === -1 || t === 5 || t === 36) Game.draw();
+                if (hit === null && player.hp < player.maxHp) hit = t;
+                for (const shot of level.projectiles) shots.add(shot);
+                if (enemy.zone) effect = enemy.zone.kind;
+                else if (t === 12 && enemy.state === 'attack' && enemy.x < 400) {
+                    effect = enemy.y + enemy.h < groundY ? 'jump' : 'slide';
+                }
+            }
+            return { warning, hit, effect, shots: [...shots].map(s => s.kind) };
+        };
+        return Minions.map((spec, i) => ({ ...fight(i, false), dodge: fight(i, true).hit, warn: spec.warn }));
+    });
+    for (const fight of fights) {
+        expect(fight.warning).toBe(fight.warn);
+        expect(fight.hit).toBeGreaterThanOrEqual(0);
+        expect(fight.dodge).toBeNull();
+    }
+    expect(fights.map(f => f.effect || f.shots)).toEqual([
+        'jump', ['water', 'water'], ['stone', 'stone'], ['needle', 'needle', 'needle'],
+        'flare', 'thunder', 'slide', 'lava'
+    ]);
+});
+
+test('interrupts cancel a windup and defeated minions leave no active hazards', async ({ page }) => {
+    const results = await page.evaluate(() => {
+        const tick = n => { for (let i = 0; i < n; i++) { Game.update(); Input.reset(); } };
+        return Minions.map((spec, i) => {
+            Game.stageIndex = i * 4;
+            Game.changeState('LEVEL');
+            const { level, player } = Game;
+            const pad = level.platforms[1];
+            Object.assign(player, { x: pad.x + 12, y: pad.y - player.h });
+            const enemy = new Enemy(pad.x + 80, pad.y - 28, spec);
+            level.enemies = [enemy];
+            tick(spec.warn);
+            enemy.takeDamage(1, 1);
+            tick(1);
+            Game.draw();
+            const interrupted = enemy.state === 'hurt' && !enemy.zone && !level.projectiles.length;
+            tick(55);
+            const target = enemy.zone;
+            if (spec.sprite === 'snail' && target?.y + target?.h !== pad.y) {
+                throw new Error('Lava must land on the targeted platform');
+            }
+            tick(spec.warn);
+            const attacked = enemy.state === 'attack';
+            enemy.takeDamage(1, 1);
+            tick(1);
+            return interrupted && attacked && enemy.dead && !enemy.zone && !enemy.ember && !level.projectiles.length;
+        });
+    });
+    expect(results).toEqual(Array(8).fill(true));
 });
 
 test('each world guardian warns before both attacks and creates its own hazards', async ({ page }) => {

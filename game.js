@@ -406,6 +406,7 @@ const Assets = {
 
     async load(onProgress) {
         for (const { sprite } of Guardians) this.paths[sprite] = 'assets/sprites/guardians/' + sprite + '.webp';
+        for (const { sprite } of Minions) this.paths[sprite] = 'assets/sprites/minions/' + sprite + '.webp';
         const keys = Object.keys(this.paths);
         this.total = keys.length;
         await Promise.all(keys.map(async key => {
@@ -1125,6 +1126,13 @@ const Particles = {
 function aabb(a, b) {
     return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 }
+
+function circleHitsPlayer(circle, player) {
+    const dx = circle.x - Math.max(player.x, Math.min(circle.x, player.x + player.w));
+    const dy = circle.y - Math.max(player.y, Math.min(circle.y, player.y + player.h));
+    return dx * dx + dy * dy <= circle.radius * circle.radius;
+}
+
 const GRAVITY = 0.52;
 const MAX_FALL = 14;
 // Landing tolerance: how far feet can sink into a platform top and still snap on
@@ -1622,10 +1630,11 @@ class Player {
 }
 
 // ================================================================
-//  ENEMY (Calico Cat)
+//  ENEMY — world minions and the classic calico
 // ================================================================
 class Enemy {
-    constructor(x, y) {
+    constructor(x, y, minion = null) {
+        this.minion = minion;
         this.x = x; this.y = y;
         this.w = 28; this.h = 28;
         this.vx = 0; this.vy = 0;
@@ -1633,11 +1642,12 @@ class Enemy {
         this.speed = 1.2 + Math.random() * 0.5;
         this.hp = 2;
         this.dead = false;
-        this.state = 'walk'; // walk, attack, hurt
+        this.state = 'walk';
         this.frame = 0;
         this.animTimer = 0;
         this.hurtTimer = 0;
         this.attackTimer = 0;
+        this.cooldown = 0;
         this.deathTimer = 0;
     }
 
@@ -1677,32 +1687,18 @@ class Enemy {
             }
         }
 
-        if (grounded && this.hurtTimer === 0) {
-            // Patrol
-            this.vx = this.speed * this.dir;
-            this.x += this.vx;
-
-            // Edge detection — turn before walking off platform
-            let fallAhead = true;
-            const checkX = this.dir === 1 ? this.x + this.w + 4 : this.x - 4;
-            const footY = this.y + this.h;
-            for (const p of level.platforms) {
-                if (checkX >= p.x && checkX <= p.x + p.w &&
-                    footY >= p.y - 2 && footY <= p.y + 12) {
-                    fallAhead = false;
-                    break;
-                }
-            }
-            if (fallAhead) this.dir *= -1;
-
-            // Attack if close to player
+        if (this.hurtTimer === 0 && this.minion) {
+            updateMinion(this, level, player, grounded);
+        } else if (grounded && this.hurtTimer === 0) {
+            this.patrol(level);
+            // Classic campaign cats chase the player at close range.
             const dx = player.x - this.x;
             if (Math.abs(dx) < 80 && Math.abs(player.y - this.y) < 40 && !player.dead) {
                 this.state = 'attack';
                 this.dir = dx > 0 ? 1 : -1;
                 this.speed = 2.0;
             } else {
-                if (this.state !== 'hurt') this.state = 'walk';
+                this.state = 'walk';
                 this.speed = 1.2 + Math.random() * 0.3;
             }
         }
@@ -1710,25 +1706,34 @@ class Enemy {
         // Collision with player — stomp from above, else damage player
         if (aabb(this, player) && !player.dead && this.hurtTimer === 0) {
             if (isStomp(player, this)) {
-                // Stomp kills small enemies in one hit and bounces the player
                 doStomp(player, this, 99, 50);
             } else if (player.invincibility <= 0) {
                 player.takeDamage(1);
             }
         }
 
-        // Animation
-        this.animTimer++;
-        if (this.animTimer >= 8) {
+        if (++this.animTimer >= 8) {
             this.animTimer = 0;
             this.frame = (this.frame + 1) % 2;
         }
+    }
+
+    patrol(level) {
+        this.vx = this.speed * this.dir;
+        this.x += this.vx;
+        const ahead = this.dir === 1 ? this.x + this.w + 4 : this.x - 4;
+        const foot = this.y + this.h;
+        if (!level.platforms.some(p => ahead >= p.x && ahead <= p.x + p.w &&
+            foot >= p.y - 2 && foot <= p.y + 12)) this.dir *= -1;
     }
 
     takeDamage(dmg, fromDir) {
         if (this.dead) return;
         this.hp -= dmg;
         this.hurtTimer = 15;
+        this.state = 'hurt';
+        this.zone = this.ember = null;
+        this.cooldown = 36;
         this.vx = (fromDir || 1) * 6;
         this.vy = -3;
         SFX.hit();
@@ -1743,10 +1748,15 @@ class Enemy {
     }
 
     draw(context) {
-        const frame = this.dead || this.state === 'hurt' ? 3 : this.state === 'attack' ? 2 : this.frame;
+        let frame = this.frame;
+        if (this.dead || this.state === 'hurt') frame = 3;
+        else if (this.state === 'attack') frame = 2;
+        else if (this.state === 'windup') frame = 0;
         context.save();
         if (this.dead) context.globalAlpha = Math.max(0, 1 - this.deathTimer / 30);
-        Cast.draw(context, 'calico', frame, this.x + this.w / 2, this.y + this.h, 38, this.dir);
+        if (this.minion && !this.dead) drawMinionAttack(context, this);
+        Cast.draw(context, this.minion ? this.minion.sprite : 'calico', frame,
+            this.x + this.w / 2, this.y + this.h, this.minion ? 43 : 38, this.dir);
         context.restore();
     }
 }
@@ -1928,7 +1938,7 @@ class Boss {
         }
 
         if (this.fight) {
-            for (const zone of this.fight.zones) drawGuardianZone(context, zone, this.fight.spec.color);
+            for (const zone of this.fight.zones) drawAttackZone(context, zone, this.fight.spec.color);
         }
         const center = this.x + this.w / 2;
         let frame = [0, 1, 0, 2][Math.floor(this.timer / 10) % 4];
@@ -2783,6 +2793,9 @@ function generateLevel(config, random) {
     // First heal near start so players notice the item
     level.hearts.push(new HeartItem(260, gy - 110, 1, true));
 
+    level.minion = Minions[config.world - 1];
+    const spawn = (x, floor) => level.enemies.push(new Enemy(x - 14, floor - 28, level.minion));
+
     // Procedural segments — stair-like progression so the player can hop up
     const segmentW = 420;
     const segments = Math.floor(level.w / segmentW);
@@ -2805,13 +2818,13 @@ function generateLevel(config, random) {
             }
             // Enemy on mid pad
             if (random() > 0.45) {
-                level.enemies.push(new Enemy(mid.x + mid.w / 2 - 14, mid.y - 30));
+                spawn(mid.x + mid.w / 2, mid.y);
             }
         }
 
         // Enemy / fish on low pad
         if (random() > 0.4) {
-            level.enemies.push(new Enemy(low.x + low.w / 2 - 14, low.y - 30));
+            spawn(low.x + low.w / 2, low.y);
         }
         if (random() > 0.45) {
             level.fish.push(new FishItem(low.x + low.w / 2 - 12, low.y - 36));
@@ -2834,7 +2847,11 @@ function generateLevel(config, random) {
 
         // Occasional ground-level enemy between segments
         if (random() > 0.55) {
-            level.enemies.push(new Enemy(baseX + lowW + 60, gy - 30));
+            spawn(baseX + lowW + 74, gy);
+        }
+        // Introduce the attack even if the player stays on the ground.
+        if (i === 1 && !level.enemies.some(e => gy - (e.y + e.h) <= level.minion.vertical)) {
+            spawn(low.x + low.w / 2, low.y);
         }
     }
 
@@ -2917,6 +2934,9 @@ function drawHUD(player, level) {
         ctx.fillRect(340, 35, 210 * progress, 6);
         ctx.fillStyle = '#ffdb75';
         ctx.fillRect(337 + 210 * progress, 33, 6, 10);
+        if (level.minion && player.x < 740 && AutoPlay.statusTimer <= 0) {
+            drawMinionTip(ctx, level.minion, Math.min(1, (740 - player.x) / 120));
+        }
     }
     ctx.textAlign = 'left';
 

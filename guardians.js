@@ -354,10 +354,7 @@ class GuardianShot {
             this.dead = true;
             return;
         }
-        // Circle against the player's hit box.
-        const dx = this.x - Math.max(player.x, Math.min(this.x, player.x + player.w));
-        const dy = this.y - Math.max(player.y, Math.min(this.y, player.y + player.h));
-        if (dx * dx + dy * dy <= r * r) {
+        if (circleHitsPlayer(this, player)) {
             player.takeDamage(1);
             Particles.emit(this.x, this.y, 6, this.color, 'sparkle');
             this.dead = true;
@@ -438,7 +435,7 @@ class GuardianShot {
 }
 
 // Warning fills and active effects use the same rectangles as collision detection.
-function drawGuardianZone(ctx, z, color) {
+function drawAttackZone(ctx, z, color) {
     const { x, y, w, h, delay, kind, duration } = z;
     const cx = x + w / 2;
     const bottom = y + h;
@@ -457,7 +454,7 @@ function drawGuardianZone(ctx, z, color) {
         ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
         ctx.fillRect(x, bottom - 4, w, 4);
         ctx.restore();
-        if (kind === 'lava' && delay <= 30) {
+        if (kind === 'lava' && !z.flight && delay <= 30) {
             const meteorY = y - (y - 65) * delay / 30;
             ctx.save();
             ctx.shadowColor = '#ff6500';
