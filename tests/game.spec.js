@@ -230,10 +230,16 @@ test('auto-play completes all 33 stages in order, then restarts with a fresh pla
         const stages = [];
         const bosses = [];
         const tick = () => { Game.update(); Input.reset(); };
+        const story = new Set();
         Game.startRun('auto');
         let lastLevel;
         for (let tickNo = 0; tickNo < 65000 && Game.state !== 'VICTORY'; tickNo++) {
             tick();
+            if (Game.inStory()) {
+                const key = Game.state + Game.storyStep;
+                if (!story.has(key)) Game.draw();
+                story.add(key);
+            }
             if (Game.state === 'GAMEOVER') break;
             if (Game.state !== 'LEVEL' || lastLevel === Game.level) continue;
             lastLevel = Game.level;
@@ -243,10 +249,15 @@ test('auto-play completes all 33 stages in order, then restarts with a fresh pla
         }
         const victory = Game.state === 'VICTORY';
         for (let i = 0; i < 210; i++) tick();
-        return { victory, stages, bosses, loop: AutoPlay.loopCount, index: Game.stageIndex,
+        const restart = Game.state;
+        for (let i = 0; i < 1500 && Game.state !== 'LEVEL'; i++) tick();
+        return { story: [...story], restart, victory, stages, bosses, loop: AutoPlay.loopCount, index: Game.stageIndex,
             score: Game.player.score, hp: Game.player.hp, save: Adventure.saved };
     });
     expect(result.victory).toBe(true);
+    expect(result.story).toEqual(['PROLOGUE', 'EPILOGUE'].flatMap(state =>
+        Array.from({ length: 5 }, (_, index) => state + index)));
+    expect(result.restart).toBe('PROLOGUE');
     expect(result.stages).toEqual([
         ...Array.from({ length: 32 }, (_, i) => (1 + Math.floor(i / 4)) + '-' + (1 + i % 4)), '第 33 關'
     ]);
@@ -312,7 +323,15 @@ test('8-4 leads to the emperor, who telegraphs and fires before the final victor
         tick(160);
         return { checkpoint, warning, fired, state: Game.state, saved: Adventure.saved };
     });
-    expect(battle).toEqual({ checkpoint: 32, warning: true, fired: true, state: 'VICTORY', saved: null });
+    expect(battle).toEqual({ checkpoint: 32, warning: true, fired: true, state: 'EPILOGUE', saved: null });
+    await expect(page.locator('#btn-skip')).toHaveText('跳過尾聲');
+    for (let i = 0; i < 5; i++) {
+        await page.waitForFunction(n => Game.storyStep === n &&
+            Game.storyCharIdx >= Game.epilogueTexts[n].length, i);
+        await page.keyboard.press('Enter');
+    }
+    await waitForState(page, 'VICTORY');
+    await expect(page.locator('#panel-title')).toHaveText('奪回了喵布布的魚！');
 });
 
 test('classic follows the exported stage order without touching the adventure save', async ({ page }) => {
@@ -336,7 +355,10 @@ test('classic follows the exported stage order without touching the adventure sa
         }
         return { labels, state: Game.state, save: Adventure.saved.index };
     });
-    expect(result).toEqual({ labels: ['經典 1　森林', '經典 2　城堡', '經典 3　Boss 戰'], state: 'VICTORY', save: 8 });
+    expect(result).toEqual({ labels: ['經典 1　森林', '經典 2　城堡', '經典 3　Boss 戰'], state: 'EPILOGUE', save: 8 });
+    await page.click('#btn-skip');
+    await waitForState(page, 'VICTORY');
+    expect(await page.evaluate(() => Adventure.saved.index)).toBe(8);
 });
 
 test.describe('touch', () => {
@@ -347,6 +369,15 @@ test.describe('touch', () => {
         await page.tap('#btn-skip');
         await waitForState(page, 'LEVEL');
         await page.waitForFunction(() => Game.player.grounded);
+    });
+
+    test('tapping advances the ending and skip goes to the results', async ({ page }) => {
+        await page.evaluate(() => Game.changeState('EPILOGUE'));
+        await page.waitForFunction(() => Game.storyCharIdx === Game.storyLines()[0].length);
+        await page.tap('#game-canvas');
+        await page.waitForFunction(() => Game.storyStep === 1);
+        await page.tap('#btn-skip');
+        await waitForState(page, 'VICTORY');
     });
 
     test('rotating a tablet keeps the hero visible and buttons in the safe area', async ({ page }) => {

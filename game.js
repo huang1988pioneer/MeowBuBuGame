@@ -840,7 +840,7 @@ const TouchUI = {
         // A single tap advances exactly one dialogue line (avoid synthetic mouse events).
         Compat.on(gameCanvas, 'click', () => {
             SFX.init();
-            if (Game.state === 'PROLOGUE') Input._touchState.anyTap = true;
+            if (Game.inStory()) Input._touchState.anyTap = true;
             if (Game.state === 'TITLE') Menu.primary();
         });
 
@@ -3260,8 +3260,8 @@ const Game = {
     titleTimer: 0,
 
     // Prologue
-    prologueStep: 0,
-    prologueCharIdx: 0,
+    storyStep: 0,
+    storyCharIdx: 0,
     prologueTexts: [
         '喵布布的魚被人偷了...',
         '喵布布很火大！！',
@@ -3310,7 +3310,7 @@ const Game = {
             this.stageIndex = save ? save.index : 0;
             if (!loop) AutoPlay.loopCount = 0;
             AutoPlay.setEnabled(mode === 'auto', false);
-            this.changeState(save || mode === 'auto' ? 'LEVEL' : 'PROLOGUE');
+            this.changeState(save ? 'LEVEL' : 'PROLOGUE');
         });
     },
 
@@ -3385,7 +3385,7 @@ const Game = {
         const last = this.mode === 'classic' ? CampaignData.stages.length - 1 : Adventure.finalIndex;
         if (this.level.boss) this.player.score += this.level.boss.final ? 2000 : 500;
         if (this.mode === 'practice' || this.stageIndex === last) {
-            Transition.start(() => this.changeState('VICTORY'));
+            Transition.start(() => this.changeState(this.mode === 'practice' ? 'VICTORY' : 'EPILOGUE'));
             return;
         }
         SFX.levelUp();
@@ -3413,15 +3413,19 @@ const Game = {
                 this.player = this.level = this.checkpoint = null;
                 AutoPlay.setEnabled(false, false);
                 break;
+            case 'EPILOGUE':
+                this.endingFish = new FishItem(-12, -8);
+                if (this.mode === 'adventure') Adventure.save(null);
+                // Fall through to initialize both story sequences.
             case 'PROLOGUE':
-                this.prologueStep = 0;
-                this.prologueCharIdx = 0;
+                this.storyTicks = 0;
+                this.storyStep = 0;
+                this.storyCharIdx = 0;
                 break;
             case 'LEVEL':
                 this.enterLevel();
                 break;
             case 'VICTORY':
-                if (this.mode === 'adventure') Adventure.save(null);
                 this.resultTimer = 0;
                 SFX.victory();
                 break;
@@ -3447,7 +3451,8 @@ const Game = {
                 else if (Input.wantStart()) Menu.primary();
                 break;
             case 'PROLOGUE':
-                this.updatePrologue();
+            case 'EPILOGUE':
+                this.updateStory();
                 break;
             case 'LEVEL':
                 this.updateGameplay();
@@ -3468,23 +3473,43 @@ const Game = {
         }
     },
 
-    updatePrologue() {
-        if (this.prologueStep >= this.prologueTexts.length) return;
-        this.prologueCharIdx += 0.4;
-        const currentText = this.prologueTexts[this.prologueStep];
+    epilogueTexts: [
+        '王座後方，一截熟悉的魚尾露了出來。',
+        '「抓到你了！這回我可不會再把你弄丟了。」',
+        '回到竹林時，三花貓還在老地方等牠。',
+        '「你跑了這麼遠……魚還好嗎？」',
+        '「好得很。來，一人一半。魚頭歸我！」'
+    ],
 
-        if (Input.wantStart()) {
-            if (this.prologueCharIdx < currentText.length) {
-                this.prologueCharIdx = currentText.length;
-            } else {
-                this.prologueStep++;
-                this.prologueCharIdx = 0;
-                if (this.prologueStep >= this.prologueTexts.length) {
-                    this.prologueStep = this.prologueTexts.length - 1;
-                    this.stageIndex = 0;
-                    Transition.start(() => this.changeState('LEVEL'));
-                }
-            }
+    inStory() {
+        return this.state === 'PROLOGUE' || this.state === 'EPILOGUE';
+    },
+
+    storyLines() {
+        return this.state === 'EPILOGUE' ? this.epilogueTexts : this.prologueTexts;
+    },
+
+    finishStory() {
+        if (!this.inStory() || Transition.active) return;
+        const next = this.state === 'EPILOGUE' ? 'VICTORY' : 'LEVEL';
+        Transition.start(() => this.changeState(next));
+    },
+
+    updateStory() {
+        const lines = this.storyLines();
+        const length = lines[this.storyStep].length;
+        this.storyTicks++;
+        this.storyCharIdx = Math.min(length, this.storyCharIdx + 0.4);
+        const duration = this.state === 'EPILOGUE' ? 240 : 192;
+        const advance = AutoPlay.enabled && this.storyTicks >= Math.max(duration, length * 2.5 + 90);
+        if (!Input.wantStart() && !advance) return;
+        if (this.storyCharIdx < length) {
+            this.storyCharIdx = length;
+        } else if (this.storyStep + 1 === lines.length) {
+            this.finishStory();
+        } else {
+            this.storyStep++;
+            this.storyTicks = this.storyCharIdx = 0;
         }
     },
 
@@ -3577,7 +3602,10 @@ const Game = {
                 break;
 
             case 'PROLOGUE':
-                this.drawPrologue();
+            case 'EPILOGUE':
+                if (this.state === 'PROLOGUE') this.drawPrologue();
+                else this.drawEpilogue();
+                this.drawDialogue();
                 break;
 
             case 'LEVEL':
@@ -3626,13 +3654,48 @@ const Game = {
         const prolog = (scene && Assets.get(scene.bg)) || Assets.get('prologue');
         if (prolog && prolog.width) {
             // Pan based on step
-            const panY = -50 + this.prologueStep * 15;
+            const panY = -50 + this.storyStep * 15;
             safeDrawImage(ctx, prolog, 0, panY, W, H - panY + 50);
         } else {
             ctx.fillStyle = '#111';
             ctx.fillRect(0, 0, W, H);
         }
 
+    },
+
+    drawEpilogue() {
+        const step = this.storyStep;
+        const time = this.storyTicks / 60;
+        const home = step >= 2;
+        const progress = Math.min(1, time / 3.5);
+        const walking = (step === 0 || step === 2) && progress < 1;
+        const frame = walking ? [1, 2, 3, 2][Math.floor(time * 7) % 4] : 0;
+        const x = step === 0 ? 180 + 220 * progress : step === 2 ? 740 - 310 * progress : home ? 430 : 400;
+        drawBackground(home ? 'world1' : this.mode === 'classic' ? 'castle' : 'world8', 0);
+        const shade = ctx.createLinearGradient(0, 285, 0, 430);
+        shade.addColorStop(0, 'transparent');
+        shade.addColorStop(1, '#050c1a');
+        ctx.fillStyle = shade;
+        ctx.fillRect(0, 285, W, 145);
+        if (home) Cast.draw(ctx, 'calico', step === 2 ? 1 : 0, 205, 408, 125, 1);
+        Cast.draw(ctx, 'bubu', frame, x, 408, 172 + 2 * Math.sin(time * 4), home ? -1 : 1);
+        const catchProgress = step === 1 ? Math.min(1, time / 2) : 0;
+        const fishX = home ? x - 95 : 630 - 140 * catchProgress;
+        const fishY = 330 - 110 * Math.sin(Math.PI * catchProgress) + 5 * Math.sin(time * 3);
+        ctx.save();
+        ctx.translate(fishX, fishY);
+        ctx.scale(4, 4);
+        this.endingFish.frame = Math.floor(time * 6) % 4;
+        this.endingFish.time = time;
+        this.endingFish.draw(ctx);
+        ctx.restore();
+    },
+
+    drawDialogue() {
+        const lines = this.storyLines();
+        const speaker = this.state === 'EPILOGUE'
+            ? ['尾聲', '喵布布', '月影竹林', '三花貓', '喵布布'][this.storyStep] : '喵布布';
+        ctx.textAlign = 'left';
         // Dark bottom bar for text
         ctx.fillStyle = 'rgba(0, 0, 0, 0.85)';
         const barY = H - 110;
@@ -3646,18 +3709,18 @@ const Game = {
         ctx.fillRect(30, barY + 10, 80, 24);
         ctx.fillStyle = '#fff';
         ctx.font = 'bold 13px "Noto Sans TC", sans-serif';
-        ctx.fillText('喵布布', 40, barY + 27);
+        ctx.fillText(speaker, 40, barY + 27);
 
         // Dialogue text (typewriter)
-        const safeStep = Math.min(this.prologueStep, this.prologueTexts.length - 1);
-        const currentText = this.prologueTexts[safeStep] || '';
-        const displayText = currentText.substring(0, Math.floor(this.prologueCharIdx));
+        const safeStep = Math.min(this.storyStep, lines.length - 1);
+        const currentText = lines[safeStep] || '';
+        const displayText = currentText.substring(0, Math.floor(this.storyCharIdx));
         ctx.fillStyle = '#fff';
         ctx.font = '22px "Noto Sans TC", sans-serif';
         ctx.fillText(displayText, 40, barY + 65, W - 85);
 
         // Continue indicator
-        if (currentText.length > 0 && this.prologueCharIdx >= currentText.length) {
+        if (currentText.length > 0 && this.storyCharIdx >= currentText.length) {
             if (Math.floor(Date.now() / 400) % 2 === 0) {
                 ctx.fillStyle = '#ffcc00';
                 ctx.font = '16px sans-serif';
@@ -3667,9 +3730,9 @@ const Game = {
 
         // Step indicator
         ctx.fillStyle = '#666';
-        ctx.font = '11px "Press Start 2P", cursive';
+        ctx.font = '14px sans-serif';
         ctx.textAlign = 'right';
-        ctx.fillText(`${this.prologueStep + 1}/${this.prologueTexts.length}`, W - 30, barY + 28);
+        ctx.fillText(`${AutoPlay.enabled ? "自動播放　" : "點擊或 Enter 繼續　"}${this.storyStep + 1}/${lines.length}`, W - 30, barY + 28);
         ctx.textAlign = 'left';
     },
 

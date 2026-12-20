@@ -21,7 +21,7 @@ const Menu = {
             this.confirming = true;
             this.refresh();
         });
-        bind('btn-skip', () => Transition.start(() => Game.changeState('LEVEL')));
+        bind('btn-skip', () => Game.finishStory());
         bind('btn-auto', () => AutoPlay.toggle());
         bind('btn-pause', () => Game.pause());
         bind('btn-primary', () => this.primary());
@@ -71,7 +71,7 @@ const Menu = {
                 if (this.confirming) this.back();
                 else if (Game.paused) Game.resume();
                 else if (Game.state === 'LEVEL') Game.pause();
-                else if (Game.state === 'PROLOGUE') Transition.start(() => Game.changeState('LEVEL'));
+                else if (Game.inStory()) Game.finishStory();
                 else if (['GAMEOVER', 'VICTORY', 'BOSSES'].includes(Game.state)) this.back();
             }
             return true;
@@ -109,7 +109,8 @@ const Menu = {
         el('toolbar').hidden = this.confirming || Game.paused || result || selecting;
         el('boss-select').hidden = !selecting;
         if (selecting) BossMenu.open();
-        el('btn-skip').hidden = Game.state !== 'PROLOGUE';
+        el('btn-skip').hidden = !Game.inStory();
+        el('btn-skip').textContent = Game.state === 'EPILOGUE' ? '跳過尾聲' : '跳過序章';
         el('btn-auto').hidden = el('btn-pause').hidden = !live;
         el('title-menu').hidden = !title;
         el('panel').hidden = !this.confirming && !Game.paused && !result;
