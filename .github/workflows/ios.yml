@@ -1,0 +1,40 @@
+name: Build iOS IPA
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Generate Xcode project
+        working-directory: ios
+        run: |
+          export HOMEBREW_NO_AUTO_UPDATE=1
+          command -v xcodegen || brew install xcodegen
+          xcodegen generate
+      - name: Build for physical devices
+        run: |
+          xcodebuild -project ios/MeowBuBu.xcodeproj -scheme MeowBuBu \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+      - name: Verify and package unsigned IPA
+        run: |
+          mkdir Payload
+          app=Payload/MeowBuBu.app
+          ditto build/Build/Products/Release-iphoneos/MeowBuBu.app "$app"
+          plutil -lint "$app/Info.plist"
+          test -x "$app/MeowBuBu"
+          lipo -verify_arch arm64 "$app/MeowBuBu"
+          xcrun vtool -show-build "$app/MeowBuBu" | grep 'platform IOS$'
+          zip -qry MeowBuBu-iOS-unsigned.ipa Payload
+          unzip -t MeowBuBu-iOS-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iOS-unsigned
+          path: MeowBuBu-iOS-unsigned.ipa
+          if-no-files-found: error
