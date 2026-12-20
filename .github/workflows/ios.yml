@@ -8,7 +8,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
       - name: Generate Xcode project
@@ -29,11 +29,11 @@ jobs:
           ditto build/Build/Products/Release-iphoneos/MeowBuBu.app "$app"
           plutil -lint "$app/Info.plist"
           test -x "$app/MeowBuBu"
-          lipo -verify_arch arm64 "$app/MeowBuBu"
+          lipo "$app/MeowBuBu" -verify_arch arm64
           xcrun vtool -show-build "$app/MeowBuBu" | grep 'platform IOS$'
           zip -qry MeowBuBu-iOS-unsigned.ipa Payload
           unzip -t MeowBuBu-iOS-unsigned.ipa
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: iOS-unsigned
           path: MeowBuBu-iOS-unsigned.ipa
